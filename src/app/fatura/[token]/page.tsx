@@ -2,7 +2,7 @@
 import { useEffect, useState, use, Fragment } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag } from '@/lib/utils'
-import type { Job, Client, Settings, PackItem } from '@/types/database'
+import type { Job, Client, PackItem } from '@/types/database'
 
 interface JobWithClient extends Job { client?: Client; pack_items?: PackItem[] }
 
@@ -32,7 +32,6 @@ const INVOICE_STYLES = `
 export default function FaturaPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params)
   const [jobs, setJobs] = useState<JobWithClient[]>([])
-  const [settings, setSettings] = useState<Settings | null>(null)
   const [invoice, setInvoice] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -59,13 +58,16 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
         .from('jobs').select('*, client:clients(*), pack_items(*)')
         .eq('period_month', inv.month).eq('period_year', inv.year).order('created_at')
 
-      const [jobsRes, settingsRes] = await Promise.all([
-        inv.client_id ? jobQuery.eq('client_id', inv.client_id) : jobQuery,
-        supabase.from('settings').select('*').limit(1).single(),
-      ])
+      // Esta página é pública: ela busca apenas o que de fato exibe.
+      // A consulta a `settings` foi removida — era um select('*') numa
+      // tabela que guarda clickup_token e pix_key, e o resultado nunca
+      // chegava a ser renderizado. Só apareceria na aba Rede do navegador
+      // de quem abrisse o link da fatura.
+      const jobsRes = await (inv.client_id
+        ? jobQuery.eq('client_id', inv.client_id)
+        : jobQuery)
 
       setJobs((jobsRes.data || []) as JobWithClient[])
-      setSettings(settingsRes.data)
       setLoading(false)
     }
     load()
