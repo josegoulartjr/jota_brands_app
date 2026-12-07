@@ -11,6 +11,13 @@ import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
 
 const CURRENT_YEAR = new Date().getFullYear()
+
+// Geometria do botão "Acessar fatura" dentro de public/capa-fatura.pdf.
+// Valores medidos no próprio vetor da arte (o caminho vermelho começa em
+// x=138 y=558 e mede 435x87 pt), não estimados por porcentagem. Origem no
+// canto inferior esquerdo, que é a convenção do pdf-lib.
+const CAPA_REF = { width: 1920, height: 1080 }
+const BOTAO_FATURA = { x: 138, y: 558, width: 435, height: 87 }
 const YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1]
 
 interface JobWithClient extends Job { client?: Client }
@@ -159,16 +166,31 @@ export default function RelatorioPage() {
         : invoiceQuery.is('client_id', null)
       ).maybeSingle()
 
+      if (existing.error) {
+        toast.error('Erro ao buscar a fatura: ' + existing.error.message)
+        return
+      }
+
       let token = existing.data?.token
       let isNew = false
       if (!token) {
-        const { data: inv } = await supabase
+        const { data: inv, error } = await supabase
           .from('invoices')
           .insert({ client_id: filterClient || null, month, year })
           .select('token')
           .single()
+        // Sem token não há link, e o PDF sairia com o botão morto. Falhar
+        // aqui é melhor do que entregar ao cliente uma capa que não abre.
+        if (error) {
+          toast.error('Erro ao gerar o link da fatura: ' + error.message)
+          return
+        }
         token = inv?.token
         isNew = true
+      }
+      if (!token) {
+        toast.error('Não foi possível obter o link da fatura. PDF não gerado.')
+        return
       }
       if (token) {
         faturaUrl = `${window.location.origin}/fatura/${token}`
@@ -200,14 +222,16 @@ export default function RelatorioPage() {
       const page = pdfDoc.getPage(0)
       const { width, height } = page.getSize()
 
-      // Adicionar link clicável sobre o botão "Acessar fatura"
-      // PDF é 1920x1080 pts. Botão está ~14% da esquerda, ~42% do topo, ~24% largo, ~7% alto
-      // pdf-lib usa y=0 na base, então invertemos: y = height - top - btnH
+      // Área clicável exatamente sobre o botão "Acessar fatura". Se a arte
+      // base for trocada por outra de tamanho diferente, as coordenadas
+      // acompanham proporcionalmente.
       if (faturaUrl) {
-        const btnX = width * 0.14
-        const btnW = width * 0.24
-        const btnH = height * 0.075
-        const btnY = height - (height * 0.42) - btnH
+        const escalaX = width / CAPA_REF.width
+        const escalaY = height / CAPA_REF.height
+        const btnX = BOTAO_FATURA.x * escalaX
+        const btnY = BOTAO_FATURA.y * escalaY
+        const btnW = BOTAO_FATURA.width * escalaX
+        const btnH = BOTAO_FATURA.height * escalaY
 
         const linkDict = pdfDoc.context.obj({
           Type: 'Annot',
@@ -240,7 +264,8 @@ export default function RelatorioPage() {
         toast.success('PDF exportado!')
       }
     } catch (e) {
-      toast.error('Erro ao gerar PDF')
+      console.error('Falha ao gerar o PDF da fatura:', e)
+      toast.error('Erro ao gerar PDF: ' + (e instanceof Error ? e.message : String(e)))
     }
   }
 
