@@ -63,8 +63,14 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
       // tabela que guarda clickup_token e pix_key, e o resultado nunca
       // chegava a ser renderizado. Só apareceria na aba Rede do navegador
       // de quem abrisse o link da fatura.
-      const jobsRes = await (inv.client_id
-        ? jobQuery.eq('client_id', inv.client_id)
+      // Seleção múltipla grava client_ids; faturas antigas têm só
+      // client_id; nenhum dos dois quer dizer "todos os clientes".
+      const clientesDaFatura: string[] = inv.client_ids?.length
+        ? inv.client_ids
+        : inv.client_id ? [inv.client_id] : []
+
+      const jobsRes = await (clientesDaFatura.length
+        ? jobQuery.in('client_id', clientesDaFatura)
         : jobQuery)
 
       setJobs((jobsRes.data || []) as JobWithClient[])
@@ -89,7 +95,15 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
   )
 
   const total = jobs.reduce((sum, j) => sum + calculateJobValue(j), 0)
-  const clientName = invoice.client_id ? (jobs[0]?.client?.name || 'Cliente') : 'Todos os Clientes'
+  // Nomes vêm dos jobs carregados, na ordem em que a fatura os seleciona,
+  // sem repetir. Fatura sem cliente definido cobre a carteira inteira.
+  const nomesDaFatura = Array.from(
+    new Set(jobs.map(j => j.client?.name).filter((n): n is string => !!n))
+  )
+  const temClienteDefinido = invoice.client_ids?.length || invoice.client_id
+  const clientName = temClienteDefinido
+    ? (nomesDaFatura.join(' + ') || 'Cliente')
+    : 'Todos os Clientes'
   const monthName = getMonthName(invoice.month)
 
   return (

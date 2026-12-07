@@ -4,6 +4,7 @@ import { Download, ExternalLink, QrCode, Link, Copy, Check } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
+import { MultiSelect } from '@/components/ui/multi-select'
 import { Badge } from '@/components/ui/badge'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag, MONTHS } from '@/lib/utils'
 import type { Job, Client, Settings } from '@/types/database'
@@ -29,7 +30,8 @@ export default function RelatorioPage() {
   const [loading, setLoading] = useState(true)
   const [month, setMonth] = useState(new Date().getMonth() + 1)
   const [year, setYear] = useState(CURRENT_YEAR)
-  const [filterClient, setFilterClient] = useState('')
+  // Lista vazia = sem filtro = todos os clientes.
+  const [filterClients, setFilterClients] = useState<string[]>([])
   const [qrDataUrl, setQrDataUrl] = useState<string>('')
   const [faturaLink, setFaturaLink] = useState<string>('')
   const [copied, setCopied] = useState(false)
@@ -54,15 +56,24 @@ export default function RelatorioPage() {
   useEffect(() => {
     if (!settings?.pix_key) return
     generatePixQr(settings.pix_key, totalValue, settings.company_name)
-  }, [settings, month, year, filterClient, jobs])
+  }, [settings, month, year, filterClients, jobs])
 
   const filtered = jobs.filter(j => {
     if (j.period_month !== month || j.period_year !== year) return false
-    if (filterClient && j.client_id !== filterClient) return false
+    if (filterClients.length > 0 && !filterClients.includes(j.client_id)) return false
     return true
   })
 
   const totalValue = filtered.reduce((sum, j) => sum + calculateJobValue(j), 0)
+
+  // Nome que aparece na fatura e nas notificações.
+  const nomeDaSelecao =
+    filterClients.length === 0
+      ? 'Todos os Clientes'
+      : clients
+          .filter(c => filterClients.includes(c.id))
+          .map(c => c.name)
+          .join(' + ') || 'Cliente'
 
   // Agrupar por cliente
   const byClient = clients
@@ -115,105 +126,109 @@ export default function RelatorioPage() {
     return payload + '6304' + (crc & 0xFFFF).toString(16).toUpperCase().padStart(4, '0')
   }
 
+  /**
+   * Devolve o token da fatura desta seleção (mês + ano + conjunto de
+   * clientes), criando a fatura se ela ainda não existir. Em caso de erro
+   * avisa na tela e devolve null: quem chama não deve seguir sem token.
+   *
+   * A comparação do conjunto é feita aqui no JavaScript, e não no banco,
+   * porque [a, b] e [b, a] são a mesma seleção e o Postgres não as trata
+   * como iguais numa comparação direta de arrays.
+   */
+  async function obterFatura(): Promise<{ token: string; isNew: boolean } | null> {
+    const selecao = [...filterClients].sort()
+
+    const { data: faturas, error } = await supabase
+      .from('invoices')
+      .select('token, client_id, client_ids')
+      .eq('month', month)
+      .eq('year', year)
+
+    if (error) {
+      toast.error('Erro ao buscar a fatura: ' + error.message)
+      return null
+    }
+
+    const mesmaSelecao = (f: { client_id: string | null; client_ids: string[] | null }) => {
+      // Faturas criadas antes da seleção múltipla só têm client_id.
+      const lista = f.client_ids?.length
+        ? [...f.client_ids].sort()
+        : f.client_id ? [f.client_id] : []
+      return lista.length === selecao.length && lista.every((id, i) => id === selecao[i])
+    }
+
+    const existente = faturas?.find(mesmaSelecao)
+    if (existente?.token) return { token: existente.token, isNew: false }
+
+    const { data: nova, error: erroInsert } = await supabase
+      .from('invoices')
+      .insert({
+        // client_id segue preenchido quando há um cliente só, para não
+        // quebrar as faturas antigas nem quem ainda leia essa coluna.
+        client_id: selecao.length === 1 ? selecao[0] : null,
+        client_ids: selecao.length > 0 ? selecao : null,
+        month,
+        year,
+      })
+      .select('token')
+      .single()
+
+    if (erroInsert) {
+      toast.error('Erro ao gerar o link da fatura: ' + erroInsert.message)
+      return null
+    }
+    if (!nova?.token) {
+      toast.error('Não foi possível obter o link da fatura.')
+      return null
+    }
+    return { token: nova.token, isNew: true }
+  }
+
   async function gerarLink() {
     if (filtered.length === 0) return toast.error('Nenhum job neste período')
     try {
-      const invoiceQuery = supabase.from('invoices').select('token').eq('month', month).eq('year', year)
-      const existing = await (filterClient
-        ? invoiceQuery.eq('client_id', filterClient)
-        : invoiceQuery.is('client_id', null)
-      ).maybeSingle()
+      const fatura = await obterFatura()
+      if (!fatura) return
 
-      let token = existing.data?.token
-      let isNew = false
-      if (!token) {
-        const { data: inv, error } = await supabase
-          .from('invoices')
-          .insert({ client_id: filterClient || null, month, year })
-          .select('token')
-          .single()
-        if (error) { toast.error('Erro ao gerar link: ' + error.message); return }
-        token = inv?.token
-        isNew = true
+      setFaturaLink(`${window.location.origin}/fatura/${fatura.token}`)
+      toast.success('Link gerado!')
+      if (fatura.isNew) {
+        notifyPush('Fatura gerada', `Nova fatura de ${getMonthName(month)}/${year} — ${nomeDaSelecao}`)
       }
-      if (token) {
-        const url = `${window.location.origin}/fatura/${token}`
-        setFaturaLink(url)
-        toast.success('Link gerado!')
-        if (isNew) {
-          const clientName = clients.find(c => c.id === filterClient)?.name || 'todos os clientes'
-          notifyPush('Fatura gerada', `Nova fatura de ${getMonthName(month)}/${year} — ${clientName}`)
-        }
-      }
-    } catch (e: any) {
-      toast.error('Erro: ' + e.message)
+    } catch (e) {
+      toast.error('Erro: ' + (e instanceof Error ? e.message : String(e)))
     }
   }
 
   async function exportPDF() {
     if (filtered.length === 0) return toast.error('Nenhum job para exportar')
     try {
-      // Gerar token da fatura (upsert por client+month+year, client pode ser null = todos)
-      let faturaUrl = ''
-      const invoiceQuery = supabase
-        .from('invoices')
-        .select('token')
-        .eq('month', month)
-        .eq('year', year)
-
-      const existing = await (filterClient
-        ? invoiceQuery.eq('client_id', filterClient)
-        : invoiceQuery.is('client_id', null)
-      ).maybeSingle()
-
-      if (existing.error) {
-        toast.error('Erro ao buscar a fatura: ' + existing.error.message)
+      // Sem token não há link, e o PDF sairia com o botão morto. Parar
+      // aqui é melhor do que entregar ao cliente uma capa que não abre.
+      const fatura = await obterFatura()
+      if (!fatura) {
+        toast.error('PDF não gerado: a fatura não tem link.')
         return
       }
 
-      let token = existing.data?.token
-      let isNew = false
-      if (!token) {
-        const { data: inv, error } = await supabase
-          .from('invoices')
-          .insert({ client_id: filterClient || null, month, year })
-          .select('token')
-          .single()
-        // Sem token não há link, e o PDF sairia com o botão morto. Falhar
-        // aqui é melhor do que entregar ao cliente uma capa que não abre.
-        if (error) {
-          toast.error('Erro ao gerar o link da fatura: ' + error.message)
-          return
-        }
-        token = inv?.token
-        isNew = true
+      const faturaUrl = `${window.location.origin}/fatura/${fatura.token}`
+      if (fatura.isNew) {
+        notifyPush('Fatura gerada', `Nova fatura de ${getMonthName(month)}/${year} — ${nomeDaSelecao}`)
       }
-      if (!token) {
-        toast.error('Não foi possível obter o link da fatura. PDF não gerado.')
-        return
-      }
-      if (token) {
-        faturaUrl = `${window.location.origin}/fatura/${token}`
-        if (isNew) {
-          notifyPush('Fatura gerada', `Nova fatura de ${getMonthName(month)}/${year} — ${clients.find(c => c.id === filterClient)?.name || 'todos os clientes'}`)
-        }
-        // Mostrar link na tela para fácil acesso
-        toast((t) => (
-          <div>
-            <p style={{ marginBottom: 4, fontWeight: 600 }}>Link da fatura gerado:</p>
-            <a href={faturaUrl} target="_blank" rel="noopener noreferrer"
-              style={{ color: '#E5321E', fontSize: 12, wordBreak: 'break-all' }}>
-              {faturaUrl}
-            </a>
-          </div>
-        ), { duration: 15000 })
-      }
+      // Mostrar link na tela para fácil acesso
+      toast(() => (
+        <div>
+          <p style={{ marginBottom: 4, fontWeight: 600 }}>Link da fatura gerado:</p>
+          <a href={faturaUrl} target="_blank" rel="noopener noreferrer"
+            style={{ color: '#E5321E', fontSize: 12, wordBreak: 'break-all' }}>
+            {faturaUrl}
+          </a>
+        </div>
+      ), { duration: 15000 })
 
       const { PDFDocument, PDFName, PDFString } = await import('pdf-lib')
 
-      const clientName = filterClient
-        ? clients.find(c => c.id === filterClient)?.name || 'Cliente'
-        : 'Todos os Clientes'
+      const clientName = nomeDaSelecao
 
       // Carregar o PDF base (capa-fatura.pdf)
       const baseRes = await fetch('/capa-fatura.pdf')
@@ -294,10 +309,13 @@ export default function RelatorioPage() {
         <Select className="w-28" value={year} onChange={e => setYear(Number(e.target.value))}>
           {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
         </Select>
-        <Select className="w-48" value={filterClient} onChange={e => setFilterClient(e.target.value)}>
-          <option value="">Todos os clientes</option>
-          {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </Select>
+        <MultiSelect
+          className="w-60"
+          options={clients}
+          selected={filterClients}
+          onChange={setFilterClients}
+          emptyLabel="Todos os clientes"
+        />
       </div>
 
       {/* Link da fatura */}
