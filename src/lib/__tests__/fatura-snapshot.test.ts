@@ -51,12 +51,14 @@ describe('montarSnapshotDaFatura', () => {
     expect(s.linhas[0].hourly_rate).toBe(20)
   })
 
-  it('guarda o andamento do pacote', () => {
+  it('guarda o andamento do pacote fechado', () => {
+    // Só pacote fechado entra na fatura; o em andamento vale zero e fica de
+    // fora (ver "não leva pacote que ainda não fechou").
     const s = montarSnapshotDaFatura(
-      [job({ type: 'pacote', fixed_value: 150, pack_delivered: 8, pack_total: 10 })],
+      [job({ type: 'pacote', fixed_value: 150, pack_delivered: 10, pack_total: 10 })],
       new Date('2026-12-28T10:00:00')
     )
-    expect(s.linhas[0].pack_delivered).toBe(8)
+    expect(s.linhas[0].pack_delivered).toBe(10)
     expect(s.linhas[0].pack_total).toBe(10)
     expect(s.linhas[0].fixed_value).toBe(150)
   })
