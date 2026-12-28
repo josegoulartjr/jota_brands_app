@@ -2,7 +2,44 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import type { AuthError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+
+/**
+ * Traduz a falha do Supabase para uma frase que diz o que de fato aconteceu.
+ * Antes, toda falha virava "Email ou senha incorretos" e escondia a causa real
+ * (chave ausente no ambiente, email nao confirmado, bloqueio por tentativas).
+ */
+function mensagemDeFalha(error: AuthError): string {
+  const codigo = error.code ?? ''
+  const texto = error.message.toLowerCase()
+
+  if (codigo === 'invalid_credentials' || texto.includes('invalid login credentials')) {
+    return 'Email ou senha incorretos.'
+  }
+
+  if (codigo === 'email_not_confirmed' || texto.includes('email not confirmed')) {
+    return 'Este email ainda não foi confirmado. Confirme o usuário no painel do Supabase.'
+  }
+
+  if (codigo === 'user_not_found' || texto.includes('user not found')) {
+    return 'Não existe usuário cadastrado com este email.'
+  }
+
+  if (error.status === 429 || codigo === 'over_request_rate_limit') {
+    return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
+  }
+
+  if (texto.includes('api key') || texto.includes('apikey')) {
+    return 'A chave do Supabase está inválida ou faltando neste ambiente.'
+  }
+
+  if (error.name === 'AuthRetryableFetchError' || texto.includes('failed to fetch')) {
+    return 'Não foi possível falar com o servidor. Verifique a conexão e tente de novo.'
+  }
+
+  return `Não foi possível entrar: ${error.message}`
+}
 
 export default function LoginPage() {
   const router = useRouter()
@@ -19,7 +56,12 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithPassword({ email, password })
 
     if (error) {
-      setError('Email ou senha incorretos.')
+      console.error('Falha no login', {
+        code: error.code,
+        status: error.status,
+        message: error.message,
+      })
+      setError(mensagemDeFalha(error))
       setLoading(false)
       return
     }
