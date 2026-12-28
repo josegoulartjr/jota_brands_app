@@ -78,11 +78,14 @@ mês. Logo:
 
 - A fatura congela **no momento da geração**. Não há botão de fechar, nem
   versão nova a cada job que entra.
-- Porta de emergência: **Refazer fatura**, explícita. Cria uma fatura nova
-  (link novo) e marca a anterior como refeita
-  (`invoices.refeita_em timestamptz`), que continua no Histórico e continua
-  abrindo com o conteúdo que o cliente recebeu. Não é o caminho normal, e
-  fica registrada.
+- Gerar a fatura de um mês que já tem fatura **cria uma versão nova**, com
+  link novo. A anterior fica no Histórico marcada como substituída e continua
+  abrindo com o conteúdo que o cliente recebeu. Não existe botão separado de
+  "refazer": gerar de novo é refazer. Decisão do usuário, 28/12 ("de qualquer
+  forma, o A resolve").
+- **Se nada mudou** desde a última versão, gerar de novo devolve a mesma
+  fatura em vez de criar uma cópia. Um clique repetido não deve encher o
+  Histórico de versões idênticas. (Minha decisão.)
 
 ## Abordagens consideradas
 
