@@ -86,3 +86,14 @@ export function decidirSincronia(
   }
   return 'nada'
 }
+
+/**
+ * Aviso de tela para uma movimentação: quantos dos jobs movidos viraram
+ * lançamento. Em lote, o número é o que de fato entrou no Financeiro — jobs
+ * sem valor e jobs que já tinham lançamento não contam.
+ */
+export function resumirLancamentos(criados: number, total: number): string {
+  if (criados === 0) return 'Nenhum job gerou lançamento no Financeiro'
+  if (total === 1) return 'Lançado no Financeiro'
+  return `${criados} de ${total} jobs lançados no Financeiro`
+}
