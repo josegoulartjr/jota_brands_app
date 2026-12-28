@@ -11,8 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
 import { descreverFalha } from '@/lib/erros'
-import { montarLancamentoDoJob, decidirSincronia, resumirLancamentos } from '@/lib/financeiro-jobs'
-import type { LancamentoDeJob } from '@/lib/financeiro-jobs'
+import { aplicarNoFinanceiro, acertarValorNoFinanceiro, prepararExclusaoDeJob, apagarLancamentos } from '@/lib/financeiro-jobs-sync'
 import { proximoNomeDeAlteracao } from '@/lib/alteracoes'
 import type { Job, Client, Settings, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
@@ -287,89 +286,6 @@ export default function KanbanPage() {
     })
   }
 
-  // Mantem o Financeiro em dia com a coluna Pagos. Nunca reverte o status: se o
-  // lancamento falhar, o job continua onde o usuario o deixou e o aviso diz o
-  // que aconteceu, para ele decidir.
-  async function sincronizarFinanceiro(
-    movidos: { job: JobWithClient; statusAnterior: string }[],
-    statusNovo: string
-  ): Promise<{ criados: number; removidos: number; valorCriado: number; erro: unknown }> {
-    const vazio = { criados: 0, removidos: 0, valorCriado: 0, erro: null as unknown }
-    const ids = movidos.map(m => m.job.id)
-    if (!ids.length) return vazio
-
-    const { data: existentes, error: erroConsulta } = await supabase
-      .from('transactions').select('id, job_id').in('job_id', ids)
-    if (erroConsulta) return { ...vazio, erro: erroConsulta }
-
-    const lancamentosPorJob = new Map<string, string[]>()
-    for (const t of (existentes ?? []) as { id: string; job_id: string | null }[]) {
-      if (!t.job_id) continue
-      lancamentosPorJob.set(t.job_id, [...(lancamentosPorJob.get(t.job_id) ?? []), t.id])
-    }
-
-    const hoje = new Date()
-    const aInserir: LancamentoDeJob[] = []
-    const aRemover: string[] = []
-    for (const { job, statusAnterior } of movidos) {
-      const jaTemLancamento = (lancamentosPorJob.get(job.id)?.length ?? 0) > 0
-      const acao = decidirSincronia(statusAnterior, statusNovo, jaTemLancamento)
-      if (acao === 'criar') {
-        const lancamento = montarLancamentoDoJob(
-          { ...job, client_id: job.client_id || undefined },
-          hoje
-        )
-        if (lancamento) aInserir.push(lancamento)
-      } else if (acao === 'remover') {
-        aRemover.push(...(lancamentosPorJob.get(job.id) ?? []))
-      }
-    }
-
-    let erroInsercao: unknown = null
-    if (aInserir.length) {
-      const { error } = await supabase.from('transactions').insert(aInserir)
-      erroInsercao = error
-    }
-    let erroRemocao: unknown = null
-    if (aRemover.length) {
-      const { error } = await supabase.from('transactions').delete().in('id', aRemover)
-      erroRemocao = error
-    }
-
-    return {
-      criados: erroInsercao ? 0 : aInserir.length,
-      removidos: erroRemocao ? 0 : aRemover.length,
-      valorCriado: erroInsercao ? 0 : aInserir.reduce((soma, l) => soma + l.amount, 0),
-      erro: erroInsercao ?? erroRemocao,
-    }
-  }
-
-  async function aplicarNoFinanceiro(
-    movidos: { job: JobWithClient; statusAnterior: string }[],
-    statusNovo: string,
-    individual: boolean
-  ) {
-    const r = await sincronizarFinanceiro(movidos, statusNovo)
-    if (r.erro) {
-      toast.error(descreverFalha('O job foi movido, mas o Financeiro nao foi atualizado', r.erro))
-      return
-    }
-    if (r.criados > 0) {
-      toast.success(individual
-        ? `Lançado no Financeiro: ${formatCurrency(r.valorCriado)}`
-        : resumirLancamentos(r.criados, movidos.length))
-    } else if (statusNovo === 'pago') {
-      toast(individual
-        ? 'Nada a lançar no Financeiro: o job não tem valor ou já estava lançado'
-        : resumirLancamentos(0, movidos.length))
-    }
-    if (r.removidos > 0) {
-      toast.success(r.removidos === 1
-        ? 'Lançamento removido do Financeiro'
-        : `${r.removidos} lançamentos removidos do Financeiro`)
-    }
-  }
-
   async function bulkMove(targetCol: ColKey) {
     if (!selectedIds.size) return
     const newStatus = COLUMNS[targetCol].targetStatus
@@ -520,10 +436,13 @@ export default function KanbanPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Excluir este job?')) return
+    const { seguir, idsDeLancamentos } = await prepararExclusaoDeJob(id)
+    if (!seguir) return
     const { error } = await supabase.from('jobs').delete().eq('id', id)
-    if (error) toast.error(descreverFalha('Não foi possível excluir o job', error))
-    else { toast.success('Job excluído'); loadData() }
+    if (error) return toast.error(descreverFalha('Não foi possível excluir o job', error))
+    await apagarLancamentos(idsDeLancamentos)
+    toast.success('Job excluído')
+    loadData()
   }
 
   async function handleSave() {
@@ -563,15 +482,27 @@ export default function KanbanPage() {
       parent_job_id: form.parent_job_id || null,
     }
     const statusChanged = editingJob && editingJob.status !== payload.status
+    const statusAnterior = editingJob?.status ?? 'concluido'
+    const valorAntigo = editingJob ? calculateJobValue(editingJob) : 0
     const packJustCompleted = isPacote && !!packPatch!.completed_at && editingJob?.completed_at !== packPatch!.completed_at
-    const { error } = editingJob
-      ? await supabase.from('jobs').update(payload).eq('id', editingJob.id)
-      : await supabase.from('jobs').insert(payload)
+    const { data: salvo, error } = editingJob
+      ? await supabase.from('jobs').update(payload).eq('id', editingJob.id).select().single()
+      : await supabase.from('jobs').insert(payload).select().single()
     if (error) toast.error(descreverFalha('Não foi possível salvar o job', error))
     else {
       toast.success('Job salvo!')
       setEditModal(false)
       loadData()
+      // O seletor de status do modal muda o mesmo dado que o arrasto do card:
+      // o Financeiro precisa acompanhar pelos dois caminhos.
+      const jobSalvo = salvo as Job | null
+      if (jobSalvo?.id) {
+        if (!editingJob || statusChanged) {
+          await aplicarNoFinanceiro([{ job: jobSalvo, statusAnterior }], payload.status, true)
+        } else if (payload.status === 'pago') {
+          await acertarValorNoFinanceiro(jobSalvo, valorAntigo)
+        }
+      }
       if (statusChanged) {
         notifyPush('Job atualizado', `"${payload.name}" mudou para ${STATUS_BADGE[payload.status]?.label || payload.status}`)
       }

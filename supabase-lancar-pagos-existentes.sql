@@ -13,6 +13,17 @@
 --
 -- Execute no SQL Editor do Supabase.
 
+-- ANTES DE RODAR, confira os lançamentos digitados à mão: eles não têm job_id,
+-- então este script não os enxerga. Se um deles já cobrir um dos jobs pagos, a
+-- carga criaria a segunda cobrança do mesmo dinheiro. Rode primeiro, sozinha:
+--
+--   select id, date, description, amount from public.transactions
+--   where job_id is null order by date;
+--
+-- Compare com os jobs pagos (nome, valor, mês). Se houver correspondência,
+-- apague o lançamento manual ou ligue-o ao job (update ... set job_id = ...)
+-- antes de seguir.
+
 insert into public.transactions (description, type, amount, category, date, client_id, job_id)
 select
   j.name,
@@ -20,7 +31,7 @@ select
   case
     when j.type = 'hora'   then coalesce(j.hours, 0) * j.hourly_rate
     when j.type = 'pacote' then case
-      when coalesce(j.pack_delivered, 0) >= coalesce(j.pack_total, 10)
+      when coalesce(j.pack_delivered, 0) >= coalesce(nullif(j.pack_total, 0), 10)
         then coalesce(j.fixed_value, 0)
       else 0
     end
@@ -38,7 +49,7 @@ where j.status = 'pago'
   and case
     when j.type = 'hora'   then coalesce(j.hours, 0) * j.hourly_rate
     when j.type = 'pacote' then case
-      when coalesce(j.pack_delivered, 0) >= coalesce(j.pack_total, 10)
+      when coalesce(j.pack_delivered, 0) >= coalesce(nullif(j.pack_total, 0), 10)
         then coalesce(j.fixed_value, 0)
       else 0
     end
@@ -46,6 +57,9 @@ where j.status = 'pago'
   end > 0;
 
 -- ---------- Conferência ----------
+-- `soma_lancada` conta só o que veio de job (job_id preenchido). Os lançamentos
+-- digitados à mão ficam de fora de propósito: é esse número que tem de bater
+-- com a soma dos jobs pagos.
 select
   (select count(*) from public.jobs where status = 'pago') as jobs_pagos,
   (select count(*) from public.jobs j
@@ -53,5 +67,6 @@ select
        and exists (select 1 from public.transactions t where t.job_id = j.id)
   ) as jobs_pagos_com_lancamento,
   (select coalesce(sum(t.amount), 0) from public.transactions t
-     where t.category = 'Jobs' and t.type = 'entrada'
-  ) as soma_lancada;
+     where t.job_id is not null
+  ) as soma_lancada,
+  (select count(*) from public.transactions t where t.job_id is null) as lancamentos_manuais;

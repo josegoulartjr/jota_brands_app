@@ -10,14 +10,15 @@
 --
 -- Execute no SQL Editor do Supabase.
 
--- ---------- Antes: as constraints reais desta base ----------
--- O arquivo supabase-schema.sql do repositório está desatualizado (não conhece
--- o status 'pago' nem o tipo 'pacote'). Esta consulta mostra o que vale de fato.
-select conname, pg_get_constraintdef(oid) as definicao
-from pg_constraint
-where conrelid = 'public.jobs'::regclass
-  and contype = 'c'
-order by conname;
+-- As constraints reais desta base: o SQL Editor mostra só o resultado do
+-- último comando, então rode esta consulta sozinha, antes do resto, se quiser
+-- conferir (o supabase-schema.sql do repositório está desatualizado: não
+-- conhece o status 'pago' nem o tipo 'pacote').
+--
+--   select conname, pg_get_constraintdef(oid) as definicao
+--   from pg_constraint
+--   where conrelid = 'public.jobs'::regclass and contype = 'c'
+--   order by conname;
 
 -- ---------- Migração ----------
 alter table public.jobs

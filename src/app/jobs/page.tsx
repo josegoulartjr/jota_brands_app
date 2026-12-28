@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
 import { descreverFalha } from '@/lib/erros'
+import { aplicarNoFinanceiro, acertarValorNoFinanceiro, prepararExclusaoDeJob, apagarLancamentos } from '@/lib/financeiro-jobs-sync'
 import type { Job, Client, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -239,17 +240,27 @@ export default function JobsPage() {
     }
 
     const statusChanged = editingJob && editingJob.status !== payload.status
+    const statusAnterior = editingJob?.status ?? 'concluido'
+    const valorAntigo = editingJob ? calculateJobValue(editingJob) : 0
     const packJustCompleted = isPacote && !!packPatch!.completed_at && editingJob?.completed_at !== packPatch!.completed_at
-    const { error } = editingJob
-      ? await supabase.from('jobs').update(payload).eq('id', editingJob.id)
-      : await supabase.from('jobs').insert(payload)
+    const { data: salvo, error } = editingJob
+      ? await supabase.from('jobs').update(payload).eq('id', editingJob.id).select().single()
+      : await supabase.from('jobs').insert(payload).select().single()
 
     if (error) {
-      toast.error('Erro ao salvar job')
+      toast.error(descreverFalha('Não foi possível salvar o job', error))
     } else {
       toast.success(editingJob ? 'Job atualizado!' : 'Job criado!')
       setModalOpen(false)
       loadData()
+      const jobSalvo = salvo as Job | null
+      if (jobSalvo?.id) {
+        if (!editingJob || statusChanged) {
+          await aplicarNoFinanceiro([{ job: jobSalvo, statusAnterior }], payload.status, true)
+        } else if (payload.status === 'pago') {
+          await acertarValorNoFinanceiro(jobSalvo, valorAntigo)
+        }
+      }
       if (statusChanged) {
         notifyPush('Job atualizado', `"${payload.name}" mudou para ${STATUS_LABELS[payload.status]?.label || payload.status}`)
       }
@@ -261,16 +272,23 @@ export default function JobsPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Excluir este job?')) return
+    const { seguir, idsDeLancamentos } = await prepararExclusaoDeJob(id)
+    if (!seguir) return
     const { error } = await supabase.from('jobs').delete().eq('id', id)
-    if (error) toast.error(descreverFalha('Não foi possível excluir o job', error))
-    else { toast.success('Job excluído'); loadData() }
+    if (error) return toast.error(descreverFalha('Não foi possível excluir o job', error))
+    await apagarLancamentos(idsDeLancamentos)
+    toast.success('Job excluído')
+    loadData()
   }
 
   async function quickStatus(job: JobWithClient, status: string) {
-    await supabase.from('jobs').update({ status }).eq('id', job.id)
+    const statusAnterior = job.status
+    const { error } = await supabase.from('jobs').update({ status }).eq('id', job.id)
+    if (error) return toast.error(descreverFalha('Não foi possível mudar o status do job', error))
     loadData()
     notifyPush('Job atualizado', `"${job.name}" mudou para ${STATUS_LABELS[status]?.label || status}`)
+    // Marcar "Pago" aqui vale o mesmo que arrastar o card no Kanban.
+    await aplicarNoFinanceiro([{ job, statusAnterior }], status, true)
   }
 
   return (
