@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency, formatDate, MONTHS } from '@/lib/utils'
+import { descreverFalha } from '@/lib/erros'
 import type { Transaction, Client } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -165,7 +166,7 @@ export default function FinanceiroPage() {
     const { error } = editing
       ? await supabase.from('transactions').update(payload).eq('id', editing.id)
       : await supabase.from('transactions').insert(payload)
-    if (error) toast.error('Erro ao salvar')
+    if (error) toast.error(descreverFalha('Não foi possível salvar o lançamento', error))
     else {
       toast.success(editing ? 'Atualizado!' : 'Lançamento criado!')
       setModalOpen(false)

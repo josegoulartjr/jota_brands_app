@@ -10,6 +10,7 @@ import { Modal } from '@/components/ui/modal'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
+import { descreverFalha } from '@/lib/erros'
 import type { Job, Client, Settings, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -367,7 +368,7 @@ export default function KanbanPage() {
   async function handleDelete(id: string) {
     if (!confirm('Excluir este job?')) return
     const { error } = await supabase.from('jobs').delete().eq('id', id)
-    if (error) toast.error('Erro ao excluir')
+    if (error) toast.error(descreverFalha('Não foi possível excluir o job', error))
     else { toast.success('Job excluído'); loadData() }
   }
 
@@ -411,7 +412,7 @@ export default function KanbanPage() {
     const { error } = editingJob
       ? await supabase.from('jobs').update(payload).eq('id', editingJob.id)
       : await supabase.from('jobs').insert(payload)
-    if (error) toast.error('Erro ao salvar')
+    if (error) toast.error(descreverFalha('Não foi possível salvar o job', error))
     else {
       toast.success('Job salvo!')
       setEditModal(false)
@@ -513,7 +514,7 @@ export default function KanbanPage() {
       type: 'fechado' as const, hourly_rate: settings?.hourly_rate || 40,
     }))
     const { error } = await supabase.from('jobs').insert(inserts)
-    if (error) return toast.error('Erro ao importar: ' + error.message)
+    if (error) return toast.error(descreverFalha('Não foi possível importar', error))
     toast.success(`${inserts.length} job${inserts.length !== 1 ? 's' : ''} importado${inserts.length !== 1 ? 's' : ''}!`)
     setStageModal(false)
     loadData()

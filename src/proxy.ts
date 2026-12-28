@@ -28,8 +28,11 @@ export async function proxy(request: NextRequest) {
   const isLoginPage = request.nextUrl.pathname === '/login'
   const isPublicRoute = request.nextUrl.pathname.startsWith('/fatura')
   const isPwaAsset = ['/manifest.json', '/sw.js', '/offline.html'].includes(request.nextUrl.pathname)
+  // Chamada diaria da Vercel que impede o banco de pausar por inatividade.
+  // Nao tem login, entao precisa passar sem ser redirecionada.
+  const isKeepAlive = request.nextUrl.pathname === '/api/keep-alive'
 
-  if (!user && !isLoginPage && !isPublicRoute && !isPwaAsset) {
+  if (!user && !isLoginPage && !isPublicRoute && !isPwaAsset && !isKeepAlive) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 

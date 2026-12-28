@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
+import { descreverFalha } from '@/lib/erros'
 import type { Job, Client, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -147,14 +148,14 @@ export default function JobsPage() {
     const text = commentText.trim()
     if (!text) return
     const { data, error } = await supabase.from('job_comments').insert({ job_id: editingJob.id, text }).select().single()
-    if (error) return toast.error('Erro ao adicionar comentário')
+    if (error) return toast.error(descreverFalha('Não foi possível adicionar o comentário', error))
     setComments(prev => [data, ...prev])
     setCommentText('')
   }
 
   async function deleteComment(id: string) {
     const { error } = await supabase.from('job_comments').delete().eq('id', id)
-    if (error) return toast.error('Erro ao remover comentário')
+    if (error) return toast.error(descreverFalha('Não foi possível remover o comentário', error))
     setComments(prev => prev.filter(c => c.id !== id))
   }
 
@@ -166,7 +167,7 @@ export default function JobsPage() {
     const title = await fetchClickUpTitle(url)
     const { data, error } = await supabase.from('pack_items').insert({ job_id: editingJob.id, url, title }).select().single()
     setAddingPackLink(false)
-    if (error) return toast.error('Erro ao adicionar link')
+    if (error) return toast.error(descreverFalha('Não foi possível adicionar o link', error))
     if (!title) toast('Título do ClickUp não encontrado — o link foi salvo mesmo assim.')
     const nextItems = [...packItems, data]
     setPackItems(nextItems)
@@ -177,7 +178,7 @@ export default function JobsPage() {
   async function removePackLink(id: string) {
     if (!editingJob) return
     const { error } = await supabase.from('pack_items').delete().eq('id', id)
-    if (error) return toast.error('Erro ao remover link')
+    if (error) return toast.error(descreverFalha('Não foi possível remover o link', error))
     const nextItems = packItems.filter(p => p.id !== id)
     setPackItems(nextItems)
     await applyPackCount(nextItems.length)
@@ -262,7 +263,7 @@ export default function JobsPage() {
   async function handleDelete(id: string) {
     if (!confirm('Excluir este job?')) return
     const { error } = await supabase.from('jobs').delete().eq('id', id)
-    if (error) toast.error('Erro ao excluir')
+    if (error) toast.error(descreverFalha('Não foi possível excluir o job', error))
     else { toast.success('Job excluído'); loadData() }
   }
 

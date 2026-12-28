@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/select'
 import type { Settings } from '@/types/database'
 import toast from 'react-hot-toast'
 import { isPushSupported, getPushSubscription, subscribeToPush, unsubscribeFromPush } from '@/lib/push'
+import { descreverFalha, descreverErroInesperado } from '@/lib/erros'
 
 export default function ConfiguracoesPage() {
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -78,7 +79,10 @@ export default function ConfiguracoesPage() {
       const QRCode = (await import('qrcode')).default
       const url = await QRCode.toDataURL(key, { width: 150, margin: 1 })
       setQrUrl(url)
-    } catch {}
+    } catch (e) {
+      console.error('Falha ao gerar o QR Code do Pix', e)
+      toast.error(descreverErroInesperado('Não foi possível gerar o QR Code do Pix', e))
+    }
   }
 
   async function handleSave() {
@@ -97,7 +101,7 @@ export default function ConfiguracoesPage() {
       ? await supabase.from('settings').update(payload).eq('id', settings.id)
       : await supabase.from('settings').insert(payload)
 
-    if (error) toast.error('Erro ao salvar')
+    if (error) toast.error(descreverFalha('Não foi possível salvar as configurações', error))
     else { toast.success('Configurações salvas!'); load() }
     setSaving(false)
   }

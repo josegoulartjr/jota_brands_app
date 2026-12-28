@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/select'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Badge } from '@/components/ui/badge'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag, MONTHS } from '@/lib/utils'
+import { descreverErroInesperado } from '@/lib/erros'
 import type { Job, Client, Settings } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -89,7 +90,10 @@ export default function RelatorioPage() {
       const pixPayload = buildPixPayload(pixKey, amount, name)
       const url = await QRCode.toDataURL(pixPayload, { width: 200, margin: 1 })
       setQrDataUrl(url)
-    } catch {}
+    } catch (e) {
+      console.error('Falha ao gerar o QR Code do Pix', e)
+      toast.error(descreverErroInesperado('Não foi possível gerar o QR Code do Pix', e))
+    }
   }
 
   function buildPixPayload(key: string, amount: number, merchantName: string): string {
