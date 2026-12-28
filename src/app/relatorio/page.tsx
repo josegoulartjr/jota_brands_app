@@ -7,6 +7,8 @@ import { Select } from '@/components/ui/select'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Badge } from '@/components/ui/badge'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag, MONTHS } from '@/lib/utils'
+import { montarSnapshotDaFatura, snapshotsIguais } from '@/lib/fatura-snapshot'
+import { descreverFalha } from '@/lib/erros'
 import { descreverErroInesperado } from '@/lib/erros'
 import type { Job, Client, Settings } from '@/types/database'
 import toast from 'react-hot-toast'
@@ -139,17 +141,36 @@ export default function RelatorioPage() {
    * porque [a, b] e [b, a] são a mesma seleção e o Postgres não as trata
    * como iguais numa comparação direta de arrays.
    */
+  /**
+   * Devolve o token da fatura desta seleção (mês + ano + conjunto de
+   * clientes), congelando o conteúdo no momento em que ela é gerada.
+   *
+   * A fatura guarda o próprio conteúdo em `snapshot`. Antes ela não guardava
+   * nada: a página montava a lista lendo os jobs na hora de abrir, então se um
+   * job sumisse do banco a fatura passava a mostrar outra coisa — foi assim
+   * que a fatura de outubro/2026 virou uma página em branco.
+   *
+   * Gerar de novo cria uma VERSÃO NOVA, com link novo, e marca a anterior como
+   * substituída; o link que o cliente já tem continua mostrando o que ele
+   * recebeu. Se nada mudou desde a última versão, devolve a mesma, para um
+   * clique repetido não encher o Histórico de cópias idênticas.
+   *
+   * A comparação do conjunto de clientes é feita aqui no JavaScript, e não no
+   * banco, porque [a, b] e [b, a] são a mesma seleção e o Postgres não as
+   * trata como iguais numa comparação direta de arrays.
+   */
   async function obterFatura(): Promise<{ token: string; isNew: boolean } | null> {
     const selecao = [...filterClients].sort()
 
     const { data: faturas, error } = await supabase
       .from('invoices')
-      .select('token, client_id, client_ids')
+      .select('id, token, client_id, client_ids, snapshot, substituida_por')
       .eq('month', month)
       .eq('year', year)
+      .order('created_at', { ascending: false })
 
     if (error) {
-      toast.error('Erro ao buscar a fatura: ' + error.message)
+      toast.error(descreverFalha('Não foi possível buscar a fatura', error))
       return null
     }
 
@@ -161,8 +182,33 @@ export default function RelatorioPage() {
       return lista.length === selecao.length && lista.every((id, i) => id === selecao[i])
     }
 
-    const existente = faturas?.find(mesmaSelecao)
-    if (existente?.token) return { token: existente.token, isNew: false }
+    // Os itens de pacote não vêm na consulta da tela, e a fatura os mostra.
+    const idsDosJobs = filtered.map(j => j.id)
+    const { data: itens, error: erroItens } = idsDosJobs.length
+      ? await supabase.from('pack_items').select('job_id, title, url').in('job_id', idsDosJobs)
+      : { data: [], error: null }
+    if (erroItens) {
+      toast.error(descreverFalha('Não foi possível ler os itens dos pacotes', erroItens))
+      return null
+    }
+    const itensPorJob = new Map<string, { title?: string | null; url: string }[]>()
+    for (const item of itens || []) {
+      const lista = itensPorJob.get(item.job_id) || []
+      lista.push({ title: item.title, url: item.url })
+      itensPorJob.set(item.job_id, lista)
+    }
+
+    const snapshot = montarSnapshotDaFatura(
+      filtered.map(j => ({ ...j, pack_items: itensPorJob.get(j.id) || [] })) as never,
+      new Date()
+    )
+
+    // Versão mais recente desta seleção que ainda não foi substituída.
+    const atual = faturas?.filter(mesmaSelecao).find(f => !f.substituida_por)
+
+    if (atual?.token && snapshotsIguais(atual.snapshot as never, snapshot)) {
+      return { token: atual.token, isNew: false }
+    }
 
     const { data: nova, error: erroInsert } = await supabase
       .from('invoices')
@@ -173,18 +219,30 @@ export default function RelatorioPage() {
         client_ids: selecao.length > 0 ? selecao : null,
         month,
         year,
+        snapshot,
+        total: snapshot.total,
       })
-      .select('token')
+      .select('id, token')
       .single()
 
     if (erroInsert) {
-      toast.error('Erro ao gerar o link da fatura: ' + erroInsert.message)
+      toast.error(descreverFalha('Não foi possível gerar o link da fatura', erroInsert))
       return null
     }
     if (!nova?.token) {
       toast.error('Não foi possível obter o link da fatura.')
       return null
     }
+
+    // A anterior continua abrindo, marcada como substituída.
+    if (atual?.id) {
+      const { error: erroMarca } = await supabase
+        .from('invoices').update({ substituida_por: nova.id }).eq('id', atual.id)
+      if (erroMarca) {
+        toast.error(descreverFalha('A fatura nova foi criada, mas a anterior não foi marcada', erroMarca))
+      }
+    }
+
     return { token: nova.token, isNew: true }
   }
 

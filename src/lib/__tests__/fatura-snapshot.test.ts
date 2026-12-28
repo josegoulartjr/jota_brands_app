@@ -45,6 +45,22 @@ describe('montarSnapshotDaFatura', () => {
     expect(s.linhas.map(l => l.job_id)).toEqual(['j1', 'alt'])
   })
 
+  it('guarda como o valor foi calculado, para a fatura poder explicá-lo', () => {
+    const s = montarSnapshotDaFatura([job()], new Date('2026-12-28T10:00:00'))
+    expect(s.linhas[0].hours).toBe(3)
+    expect(s.linhas[0].hourly_rate).toBe(20)
+  })
+
+  it('guarda o andamento do pacote', () => {
+    const s = montarSnapshotDaFatura(
+      [job({ type: 'pacote', fixed_value: 150, pack_delivered: 8, pack_total: 10 })],
+      new Date('2026-12-28T10:00:00')
+    )
+    expect(s.linhas[0].pack_delivered).toBe(8)
+    expect(s.linhas[0].pack_total).toBe(10)
+    expect(s.linhas[0].fixed_value).toBe(150)
+  })
+
   it('guarda vazio quando não há job nenhum', () => {
     const s = montarSnapshotDaFatura([], new Date('2026-12-28T10:00:00'))
     expect(s.linhas).toEqual([])

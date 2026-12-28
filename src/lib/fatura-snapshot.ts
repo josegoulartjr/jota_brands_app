@@ -34,6 +34,12 @@ export interface LinhaDaFatura {
   client_color?: string
   type: string
   value: number
+  /** Como o valor foi calculado, para a fatura poder explicá-lo sem ler o job. */
+  hours?: number
+  hourly_rate?: number
+  fixed_value?: number
+  pack_delivered?: number
+  pack_total?: number
   clickup_url?: string | null
   pack_items: { title?: string | null; url: string }[]
 }
@@ -53,6 +59,11 @@ export function montarSnapshotDaFatura(jobs: JobDaFatura[], agora: Date): Snapsh
     client_color: j.client?.color,
     type: j.type,
     value: calculateJobValue(j as Parameters<typeof calculateJobValue>[0]),
+    hours: j.hours,
+    hourly_rate: j.hourly_rate,
+    fixed_value: j.fixed_value,
+    pack_delivered: j.pack_delivered,
+    pack_total: j.pack_total,
     clickup_url: j.clickup_url ?? null,
     pack_items: (j.pack_items || []).map((i) => ({ title: i.title ?? null, url: i.url })),
   }))

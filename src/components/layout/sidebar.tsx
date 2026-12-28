@@ -2,7 +2,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { LayoutDashboard, Briefcase, Users, FileText, TrendingUp, Settings, Kanban, LogOut } from 'lucide-react'
+import { LayoutDashboard, Briefcase, Users, FileText, TrendingUp, Settings, Kanban, LogOut, Receipt, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { supabase } from '@/lib/supabase'
 
@@ -13,6 +13,8 @@ const nav = [
   { href: '/clientes', icon: Users, label: 'Clientes' },
   { href: '/relatorio', icon: FileText, label: 'Relatório' },
   { href: '/financeiro', icon: TrendingUp, label: 'Financeiro' },
+  { href: '/faturas', icon: Receipt, label: 'Faturas' },
+  { href: '/lixeira', icon: Trash2, label: 'Lixeira' },
   { href: '/configuracoes', icon: Settings, label: 'Config.' },
 ]
 

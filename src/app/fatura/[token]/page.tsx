@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag } from '@/lib/utils'
 import type { Job, Client, PackItem } from '@/types/database'
 import { ordenarComAlteracoes } from '@/lib/alteracoes'
+import type { LinhaDaFatura } from '@/lib/fatura-snapshot'
 
 interface JobWithClient extends Job { client?: Client; pack_items?: PackItem[] }
 
@@ -54,6 +55,34 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
 
       if (!inv) { setNotFound(true); setLoading(false); return }
       setInvoice(inv)
+
+      // A partir de 28/12/2026 a fatura guarda o próprio conteúdo ao ser
+      // gerada. Quando o retrato existe, a página mostra EXATAMENTE o que o
+      // cliente recebeu, mesmo que os jobs tenham mudado ou sumido depois.
+      // Faturas antigas não têm retrato e seguem sendo montadas ao vivo, para
+      // que os links já enviados não parem de abrir.
+      const retrato = inv.snapshot as { linhas?: LinhaDaFatura[] } | null
+      if (retrato?.linhas) {
+        setJobs(retrato.linhas.map((l, i) => ({
+          id: l.job_id,
+          name: l.name,
+          type: l.type,
+          hours: l.hours,
+          hourly_rate: l.hourly_rate,
+          fixed_value: l.fixed_value,
+          pack_delivered: l.pack_delivered,
+          pack_total: l.pack_total,
+          clickup_url: l.clickup_url,
+          client: l.client_name ? { name: l.client_name, color: l.client_color } : undefined,
+          pack_items: (l.pack_items || []).map((item, j) => ({
+            ...item,
+            // A ordem do retrato é a ordem que o cliente viu.
+            created_at: String(j).padStart(4, '0'),
+          })),
+        })) as unknown as JobWithClient[])
+        setLoading(false)
+        return
+      }
 
       const jobQuery = supabase
         .from('jobs').select('*, client:clients(*), pack_items(*)').is('deleted_at', null)
