@@ -29,6 +29,8 @@ export interface Job {
   pack_origin_month?: number
   pack_origin_year?: number
   completed_at?: string | null
+  /** Quando preenchido, este job é uma alteração cobrada sobre o job original. */
+  parent_job_id?: string | null
 }
 
 export interface JobComment {
