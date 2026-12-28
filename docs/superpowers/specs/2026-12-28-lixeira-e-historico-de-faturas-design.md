@@ -70,12 +70,19 @@ exatamente o problema que isto existe para resolver.
   registrado. Decisão do usuário, 28/12. As linhas continuam no banco; nada é
   apagado.
 
-## Em aberto
+### 4. A fatura nasce definitiva
 
-**O que acontece ao gerar de novo a fatura de um mês que já tem uma, quando
-os jobs mudaram desde então?** Hoje o app reaproveita a fatura existente
-(`obterFatura`, relatorio/page.tsx:142). Congelada, ela deixaria de fora
-qualquer job novo daquele mês.
+Decisão do usuário, 28/12, nas palavras dele: *"se eu gerei uma fatura, é
+porque tudo do mês foi feito e entregue"*. Gerar a fatura é o ato de fechar o
+mês. Logo:
+
+- A fatura congela **no momento da geração**. Não há botão de fechar, nem
+  versão nova a cada job que entra.
+- Porta de emergência: **Refazer fatura**, explícita. Cria uma fatura nova
+  (link novo) e marca a anterior como refeita
+  (`invoices.refeita_em timestamptz`), que continua no Histórico e continua
+  abrindo com o conteúdo que o cliente recebeu. Não é o caminho normal, e
+  fica registrada.
 
 ## Abordagens consideradas
 
