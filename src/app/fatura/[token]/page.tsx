@@ -5,6 +5,7 @@ import { formatCurrency, getMonthName, calculateJobValue, getPackTag } from '@/l
 import type { Job, Client, PackItem } from '@/types/database'
 import { ordenarComAlteracoes } from '@/lib/alteracoes'
 import type { LinhaDaFatura } from '@/lib/fatura-snapshot'
+import { formatarHoras } from '@/lib/horas'
 
 interface JobWithClient extends Job { client?: Client; pack_items?: PackItem[] }
 
@@ -202,7 +203,7 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
                       )}
                     </td>
                     <td style={{ padding: '14px 20px', color: '#888', fontSize: 13 }}>
-                      {job.type === 'hora' && `${job.hours || 0}h × R$${job.hourly_rate}/h`}
+                      {job.type === 'hora' && `${formatarHoras(job.hours)} × R$${job.hourly_rate}/h`}
                       {job.type === 'fechado' && 'Valor fechado'}
                       {job.type === 'pacote' && getPackTag(job)}
                     </td>

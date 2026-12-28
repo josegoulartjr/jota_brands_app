@@ -13,6 +13,7 @@ import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, g
 import { descreverFalha } from '@/lib/erros'
 import { aplicarNoFinanceiro, acertarValorNoFinanceiro } from '@/lib/financeiro-jobs-sync'
 import { proximoNomeDeAlteracao } from '@/lib/alteracoes'
+import { interpretarHoras, formatarHoras } from '@/lib/horas'
 import { enviarJobParaLixeira, textoDaExclusaoDeJob } from '@/lib/lixeira'
 import type { Job, Client, Settings, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
@@ -146,7 +147,7 @@ function JobCard({
                 <>
                   <span>{getMonthName(job.period_month)}/{job.period_year}</span>
                   {job.type === 'hora' ? (
-                    <span className="flex items-center gap-1"><Clock size={11} />{job.hours || 0}h</span>
+                    <span className="flex items-center gap-1"><Clock size={11} />{formatarHoras(job.hours)}</span>
                   ) : (
                     <span className="flex items-center gap-1"><DollarSign size={11} />Fechado</span>
                   )}
@@ -356,7 +357,7 @@ export default function KanbanPage() {
     setForm({
       name: job.name, client_id: job.client_id,
       period_month: job.period_month, period_year: job.period_year,
-      type: job.type, hours: job.hours?.toString() || '',
+      type: job.type, hours: job.hours ? formatarHoras(job.hours) : '',
       hourly_rate: job.hourly_rate.toString(), fixed_value: job.fixed_value?.toString() || '',
       pack_total: (job.pack_total ?? 10).toString(),
       clickup_url: job.clickup_url || '', status: job.status, notes: job.notes || '',
@@ -468,7 +469,7 @@ export default function KanbanPage() {
       period_month: packPatch ? packPatch.period_month : periodMonth,
       period_year: packPatch ? packPatch.period_year : periodYear,
       type: form.type,
-      hours: form.type === 'hora' ? (Number(form.hours) || null) : null,
+      hours: form.type === 'hora' ? interpretarHoras(form.hours) : null,
       hourly_rate: Number(form.hourly_rate) || 40,
       fixed_value: (form.type === 'fechado' || isPacote) ? (Number(form.fixed_value) || null) : null,
       pack_total: isPacote ? (Number(form.pack_total) || 10) : 10,
@@ -837,7 +838,12 @@ export default function KanbanPage() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="text-xs text-zinc-400 mb-1 block">Horas</label>
-                <Input type="number" step="0.5" placeholder="0" value={form.hours} onChange={e => setForm(f => ({ ...f, hours: e.target.value }))} />
+                <Input type="text" inputMode="text" placeholder="1h30" value={form.hours} onChange={e => setForm(f => ({ ...f, hours: e.target.value }))} />
+                <p className="text-[11px] mt-1" style={{ color: form.hours && interpretarHoras(form.hours) === null ? '#E8897C' : '#666' }}>
+                  {form.hours && interpretarHoras(form.hours) === null
+                    ? 'Não entendi. Escreva 1h30, 1:30 ou 90min.'
+                    : 'Escreva 1h30, 1:30 ou 90min.'}
+                </p>
               </div>
               <div>
                 <label className="text-xs text-zinc-400 mb-1 block">Valor/hora (R$)</label>

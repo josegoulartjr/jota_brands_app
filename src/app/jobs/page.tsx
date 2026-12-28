@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
 import { descreverFalha } from '@/lib/erros'
+import { interpretarHoras, formatarHoras } from '@/lib/horas'
 import { enviarJobParaLixeira, textoDaExclusaoDeJob } from '@/lib/lixeira'
 import { aplicarNoFinanceiro, acertarValorNoFinanceiro } from '@/lib/financeiro-jobs-sync'
 import type { Job, Client, JobComment, PackItem } from '@/types/database'
@@ -120,7 +121,7 @@ export default function JobsPage() {
       period_month: job.period_month,
       period_year: job.period_year,
       type: job.type,
-      hours: job.hours?.toString() || '',
+      hours: job.hours ? formatarHoras(job.hours) : '',
       hourly_rate: job.hourly_rate.toString(),
       fixed_value: job.fixed_value?.toString() || '',
       pack_total: (job.pack_total ?? 10).toString(),
@@ -227,7 +228,7 @@ export default function JobsPage() {
       period_month: packPatch ? packPatch.period_month : periodMonth,
       period_year: packPatch ? packPatch.period_year : periodYear,
       type: form.type,
-      hours: form.type === 'hora' ? (Number(form.hours) || null) : null,
+      hours: form.type === 'hora' ? interpretarHoras(form.hours) : null,
       hourly_rate: Number(form.hourly_rate) || 40,
       fixed_value: (form.type === 'fechado' || isPacote) ? (Number(form.fixed_value) || null) : null,
       pack_total: isPacote ? (Number(form.pack_total) || 10) : 10,
@@ -393,7 +394,7 @@ export default function JobsPage() {
                     {job.type === 'hora' && (
                       <span className="flex items-center gap-1 text-zinc-400 text-xs">
                         <Clock size={12} />
-                        {job.hours || 0}h
+                        {formatarHoras(job.hours)}
                       </span>
                     )}
                     {job.type === 'fechado' && (
@@ -623,12 +624,17 @@ export default function JobsPage() {
               <div>
                 <label className="text-xs text-zinc-400 mb-1 block">Horas trabalhadas</label>
                 <Input
-                  type="number"
-                  step="0.5"
-                  placeholder="0"
+                  type="text"
+                  inputMode="text"
+                  placeholder="1h30"
                   value={form.hours}
                   onChange={e => setForm(f => ({ ...f, hours: e.target.value }))}
                 />
+                <p className="text-[11px] mt-1" style={{ color: form.hours && interpretarHoras(form.hours) === null ? '#E8897C' : '#666' }}>
+                  {form.hours && interpretarHoras(form.hours) === null
+                    ? 'Não entendi. Escreva 1h30, 1:30 ou 90min.'
+                    : 'Escreva 1h30, 1:30 ou 90min.'}
+                </p>
               </div>
               <div>
                 <label className="text-xs text-zinc-400 mb-1 block">Valor por hora (R$)</label>
@@ -654,10 +660,12 @@ export default function JobsPage() {
             </div>
           )}
 
-          {form.type === 'hora' && form.hours && (
+          {form.type === 'hora' && interpretarHoras(form.hours) !== null && (
             <div className="bg-red-900/10 border border-red-900/20 rounded-lg px-4 py-2">
               <span className="text-red-400 text-sm">
-                Total: <strong>{formatCurrency(Number(form.hours) * Number(form.hourly_rate || 40))}</strong>
+                {formatarHoras(interpretarHoras(form.hours))} x {formatCurrency(Number(form.hourly_rate || 40))}
+                {' = '}
+                <strong>{formatCurrency(interpretarHoras(form.hours)! * Number(form.hourly_rate || 40))}</strong>
               </span>
             </div>
           )}

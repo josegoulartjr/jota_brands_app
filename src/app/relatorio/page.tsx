@@ -8,6 +8,7 @@ import { MultiSelect } from '@/components/ui/multi-select'
 import { Badge } from '@/components/ui/badge'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag, MONTHS } from '@/lib/utils'
 import { montarSnapshotDaFatura, snapshotsIguais } from '@/lib/fatura-snapshot'
+import { formatarHoras } from '@/lib/horas'
 import { descreverFalha } from '@/lib/erros'
 import { descreverErroInesperado } from '@/lib/erros'
 import type { Job, Client, Settings } from '@/types/database'
@@ -430,7 +431,7 @@ export default function RelatorioPage() {
                     {job.client && <Badge color={job.client.color}>{job.client.name}</Badge>}
                   </td>
                   <td className="px-4 py-3 text-zinc-400 text-xs">
-                    {job.type === 'hora' && `${job.hours || 0}h × R$${job.hourly_rate}/h`}
+                    {job.type === 'hora' && `${formatarHoras(job.hours)} × R$${job.hourly_rate}/h`}
                     {job.type === 'fechado' && 'Valor fechado'}
                     {job.type === 'pacote' && getPackTag(job)}
                   </td>
