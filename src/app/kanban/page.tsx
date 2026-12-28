@@ -626,7 +626,9 @@ export default function KanbanPage() {
       if (!res.ok) throw new Error(data.error)
       const tasks: { name: string; url: string }[] = data.tasks || []
       if (!tasks.length) { toast('Nenhuma tarefa em APROVAÇÃO'); setSyncing(false); return }
-      const existingUrls = new Set(jobs.map(j => j.clickup_url).filter(Boolean))
+      // So os jobs originais travam a importacao: alteracoes herdam a mesma URL
+      // do ClickUp e nao podem fazer o card sumir da sincronizacao.
+      const existingUrls = new Set(jobs.filter(j => !j.parent_job_id).map(j => j.clickup_url).filter(Boolean))
       const newTasks = tasks.filter(t => !existingUrls.has(t.url))
       if (!newTasks.length) { toast('Todas as tarefas já foram importadas'); setSyncing(false); return }
       setStageTasks(newTasks.map(t => ({ name: t.name, url: t.url, client_id: clients[0]?.id || '', selected: true })))
@@ -647,8 +649,20 @@ export default function KanbanPage() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       const task = data.task
-      const existingUrl = jobs.find(j => j.clickup_url === task.url)
-      if (existingUrl) { toast('Este card já foi importado'); setLinkLoading(false); return }
+      const jaImportado = jobs.find(j => j.clickup_url === task.url && !j.parent_job_id)
+      if (jaImportado) {
+        setLinkLoading(false)
+        const querCobrarAlteracao = confirm(
+          `Este card já está no Kanban como "${jaImportado.name}".\n\n` +
+          'Quer cobrar uma alteração sobre ele? O job original não muda: a alteração entra como uma cobrança à parte, com valor próprio.'
+        )
+        if (querCobrarAlteracao) {
+          setLinkModal(false)
+          setLinkInput('')
+          openAlteracao(jaImportado)
+        }
+        return
+      }
       setStageTasks([{ name: task.name, url: task.url, client_id: clients[0]?.id || '', selected: true }])
       setStageModal(true)
       setLinkModal(false)
