@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { podePassarSemLogin } from '@/lib/rotas-publicas'
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -26,13 +27,10 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
 
   const isLoginPage = request.nextUrl.pathname === '/login'
-  const isPublicRoute = request.nextUrl.pathname.startsWith('/fatura')
-  const isPwaAsset = ['/manifest.json', '/sw.js', '/offline.html'].includes(request.nextUrl.pathname)
-  // Chamada diaria da Vercel que impede o banco de pausar por inatividade.
-  // Nao tem login, entao precisa passar sem ser redirecionada.
-  const isKeepAlive = request.nextUrl.pathname === '/api/keep-alive'
 
-  if (!user && !isLoginPage && !isPublicRoute && !isPwaAsset && !isKeepAlive) {
+  // Quem dispensa login mora em rotas-publicas.ts, com teste: esquecer de
+  // liberar uma rota automatica a faz falhar em silencio para sempre.
+  if (!user && !podePassarSemLogin(request.nextUrl.pathname)) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
