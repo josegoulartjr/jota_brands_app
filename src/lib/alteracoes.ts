@@ -26,3 +26,36 @@ export function proximoNomeDeAlteracao(
   const base = nomeBaseDoJob(nomeDoOriginal)
   return `${base} — ALT ${quantidadeExistente + 1}`
 }
+
+/**
+ * Põe cada alteração logo abaixo do seu job original, preservando a ordem
+ * original da lista no resto.
+ *
+ * Na fatura, o cliente precisa ver a cobrança extra junto do job a que ela se
+ * refere — e não solta no fim, só porque foi criada depois. Uma alteração cujo
+ * original não está na lista (outro mês, por exemplo) fica onde estava.
+ */
+export function ordenarComAlteracoes<T extends { id: string; parent_job_id?: string | null }>(
+  lista: T[]
+): T[] {
+  const idsNaLista = new Set(lista.map((item) => item.id))
+  const filhasPorPai = new Map<string, T[]>()
+
+  for (const item of lista) {
+    const pai = item.parent_job_id
+    if (pai && idsNaLista.has(pai)) {
+      filhasPorPai.set(pai, [...(filhasPorPai.get(pai) ?? []), item])
+    }
+  }
+
+  const ordenada: T[] = []
+  for (const item of lista) {
+    const pai = item.parent_job_id
+    if (pai && idsNaLista.has(pai)) continue // entra junto do original
+    ordenada.push(item)
+    for (const filha of filhasPorPai.get(item.id) ?? []) {
+      ordenada.push(filha)
+    }
+  }
+  return ordenada
+}

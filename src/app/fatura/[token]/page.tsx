@@ -3,6 +3,7 @@ import { useEffect, useState, use, Fragment } from 'react'
 import { supabase } from '@/lib/supabase'
 import { formatCurrency, getMonthName, calculateJobValue, getPackTag } from '@/lib/utils'
 import type { Job, Client, PackItem } from '@/types/database'
+import { ordenarComAlteracoes } from '@/lib/alteracoes'
 
 interface JobWithClient extends Job { client?: Client; pack_items?: PackItem[] }
 
@@ -73,7 +74,9 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
         ? jobQuery.in('client_id', clientesDaFatura)
         : jobQuery)
 
-      setJobs((jobsRes.data || []) as JobWithClient[])
+      // A alteracao e um job como outro qualquer; so precisa aparecer logo
+      // abaixo do original a que se refere, e nao solta no fim da fatura.
+      setJobs(ordenarComAlteracoes((jobsRes.data || []) as JobWithClient[]))
       setLoading(false)
     }
     load()

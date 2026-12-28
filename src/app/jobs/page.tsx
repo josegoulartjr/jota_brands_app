@@ -353,6 +353,15 @@ export default function JobsPage() {
                 <tr key={job.id} className="border-b border-zinc-800/50 hover:bg-zinc-800/30 transition-colors group">
                   <td className="px-4 py-3">
                     <span className="text-white font-medium">{job.name}</span>
+                    {job.parent_job_id && (
+                      <span
+                        className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold align-middle"
+                        style={{ backgroundColor: '#B7281826', color: '#E8897C' }}
+                        title="Cobrança de alteração sobre um job já fechado"
+                      >
+                        ALT
+                      </span>
+                    )}
                     {job.notes && <p className="text-zinc-500 text-xs mt-0.5 truncate max-w-xs">{job.notes}</p>}
                   </td>
                   <td className="px-4 py-3">
