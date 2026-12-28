@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
-import { Save, QrCode, Plug, Bell, BellOff } from 'lucide-react'
+import { Save, QrCode, Plug, Bell, BellOff, Download, ShieldCheck } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,8 +9,52 @@ import type { Settings } from '@/types/database'
 import toast from 'react-hot-toast'
 import { isPushSupported, getPushSubscription, subscribeToPush, unsubscribeFromPush } from '@/lib/push'
 import { descreverFalha, descreverErroInesperado } from '@/lib/erros'
+import { montarRetrato, nomeDoArquivo, resumirRetrato } from '@/lib/backup'
 
 export default function ConfiguracoesPage() {
+  const [baixando, setBaixando] = useState(false)
+
+  /**
+   * Baixa uma cópia de tudo para o computador.
+   *
+   * Esta é a única proteção que não depende do Supabase continuar existindo:
+   * o arquivo fica com o dono. Lê também o que está na lixeira, de propósito.
+   */
+  async function baixarCopia() {
+    setBaixando(true)
+    try {
+      const tabelas = ['clients', 'jobs', 'pack_items', 'transactions', 'invoices', 'job_comments'] as const
+      const conteudo: Record<string, unknown[]> = {}
+      for (const nome of tabelas) {
+        const { data, error } = await supabase.from(nome).select('*')
+        if (error) {
+          toast.error(descreverFalha(`Não foi possível ler ${nome}`, error))
+          return
+        }
+        conteudo[nome] = data || []
+      }
+
+      const retrato = montarRetrato(conteudo as never, new Date())
+      if (retrato.total_jobs === 0 && retrato.total_clientes === 0) {
+        toast.error('A cópia saiu vazia — não baixei. Saia e entre de novo e tente outra vez.')
+        return
+      }
+
+      const blob = new Blob([JSON.stringify(retrato, null, 2)], { type: 'application/json' })
+      const endereco = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = endereco
+      link.download = nomeDoArquivo(new Date())
+      link.click()
+      URL.revokeObjectURL(endereco)
+      toast.success(`Cópia baixada: ${resumirRetrato(retrato)}`)
+    } catch (falha) {
+      toast.error(descreverErroInesperado('Não foi possível baixar a cópia', falha))
+    } finally {
+      setBaixando(false)
+    }
+  }
+
   const [settings, setSettings] = useState<Settings | null>(null)
   const [form, setForm] = useState({
     company_name: '',
@@ -231,6 +275,22 @@ export default function ConfiguracoesPage() {
               </Button>
             </div>
           )}
+        </div>
+
+        {/* Cópia de segurança */}
+        <div className="pt-4 border-t border-zinc-800">
+          <div className="flex items-center gap-2 mb-1">
+            <ShieldCheck size={16} className="text-zinc-400" />
+            <h2 className="text-sm font-semibold text-white">Cópia de segurança</h2>
+          </div>
+          <p className="text-xs text-zinc-500 mb-3 leading-relaxed">
+            Baixa um arquivo com tudo: clientes, jobs, itens de pacote, lançamentos,
+            faturas e comentários — inclusive o que está na lixeira. Guarde no Drive ou
+            no computador. É a única cópia que continua existindo se o Supabase sumir.
+          </p>
+          <Button onClick={baixarCopia} disabled={baixando} variant="outline" className="w-full">
+            <Download size={16} /> {baixando ? 'Montando a cópia...' : 'Baixar cópia de tudo'}
+          </Button>
         </div>
 
         <div className="pt-2">
