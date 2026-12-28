@@ -105,7 +105,11 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
 
       // A alteracao e um job como outro qualquer; so precisa aparecer logo
       // abaixo do original a que se refere, e nao solta no fim da fatura.
-      setJobs(ordenarComAlteracoes((jobsRes.data || []) as JobWithClient[]))
+      // Mesma regra do retrato: job a R$ 0,00 nao e cobranca e nao aparece
+      // para o cliente.
+      setJobs(ordenarComAlteracoes(
+        ((jobsRes.data || []) as JobWithClient[]).filter(j => calculateJobValue(j) > 0)
+      ))
       setLoading(false)
     }
     load()

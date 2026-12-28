@@ -61,6 +61,25 @@ describe('montarSnapshotDaFatura', () => {
     expect(s.linhas[0].fixed_value).toBe(150)
   })
 
+  it('não leva para a fatura job sem valor', () => {
+    // Um job a R$ 0,00 não é cobrança: ou o valor ainda não foi definido, ou
+    // o pacote não fechou. Mandar isso para o cliente é constrangedor.
+    const s = montarSnapshotDaFatura(
+      [job(), job({ id: 'zerado', name: 'SEM VALOR', type: 'fechado', fixed_value: 0, hours: undefined })],
+      new Date('2026-12-28T10:00:00')
+    )
+    expect(s.linhas.map(l => l.job_id)).toEqual(['j1'])
+    expect(s.total).toBe(60)
+  })
+
+  it('não leva pacote que ainda não fechou', () => {
+    const s = montarSnapshotDaFatura(
+      [job({ type: 'pacote', fixed_value: 150, pack_delivered: 4, pack_total: 10 })],
+      new Date('2026-12-28T10:00:00')
+    )
+    expect(s.linhas).toEqual([])
+  })
+
   it('guarda vazio quando não há job nenhum', () => {
     const s = montarSnapshotDaFatura([], new Date('2026-12-28T10:00:00'))
     expect(s.linhas).toEqual([])

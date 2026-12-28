@@ -50,7 +50,13 @@ export interface SnapshotDaFatura {
   gerado_em: string
 }
 
-/** Congela o conteúdo da fatura: uma linha por job, com o valor daquele momento. */
+/**
+ * Congela o conteúdo da fatura: uma linha por job, com o valor daquele momento.
+ *
+ * Job a R$ 0,00 fica de fora. Zero não é cobrança — ou o valor ainda não foi
+ * definido, ou o pacote não fechou — e uma fatura com linhas zeradas é
+ * constrangedora na frente do cliente.
+ */
 export function montarSnapshotDaFatura(jobs: JobDaFatura[], agora: Date): SnapshotDaFatura {
   const linhas: LinhaDaFatura[] = ordenarComAlteracoes(jobs).map((j) => ({
     job_id: j.id,
@@ -66,7 +72,7 @@ export function montarSnapshotDaFatura(jobs: JobDaFatura[], agora: Date): Snapsh
     pack_total: j.pack_total,
     clickup_url: j.clickup_url ?? null,
     pack_items: (j.pack_items || []).map((i) => ({ title: i.title ?? null, url: i.url })),
-  }))
+  })).filter((l) => l.value > 0)
 
   return {
     linhas,
