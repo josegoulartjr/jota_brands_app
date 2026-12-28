@@ -1,4 +1,8 @@
-const CACHE_VERSION = 'jota-brands-v1'
+// A versao vem do ?v= com que a pagina registra este arquivo, e muda a cada
+// publicacao. Antes era fixa: o cache de um deploy antigo sobrevivia ao novo,
+// o navegador misturava arquivos das duas versoes e a tela abria em branco.
+const BUILD_ID = new URL(self.location.href).searchParams.get('v') || 'sem-versao'
+const CACHE_VERSION = `jota-brands-${BUILD_ID}`
 const STATIC_CACHE = `${CACHE_VERSION}-static`
 
 const STATIC_ASSETS = [
@@ -11,8 +15,15 @@ const STATIC_ASSETS = [
 ]
 
 self.addEventListener('install', (event) => {
+  // Se um dos arquivos falhar, a instalacao nao pode ser abortada: isso
+  // manteria o worker antigo no comando e o usuario preso na versao velha.
   event.waitUntil(
-    caches.open(STATIC_CACHE).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches
+      .open(STATIC_CACHE)
+      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .catch((erro) => {
+        console.warn('[sw] nao foi possivel pre-carregar os arquivos', erro)
+      })
   )
   self.skipWaiting()
 })
