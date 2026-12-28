@@ -42,6 +42,13 @@ alter table public.invoices
 alter table public.invoices
   add column if not exists substituida_por uuid references public.invoices(id) on delete set null;
 
+-- ---------- Coluna que faltava: gerar fatura estava quebrado ----------
+-- A tela de Relatório lê e grava invoices.client_ids (seleção de vários
+-- clientes), mas a coluna nunca foi criada no banco. Resultado: a consulta
+-- falhava e o link da fatura não era gerado.
+alter table public.invoices
+  add column if not exists client_ids uuid[];
+
 -- ---------- Fim da cascata silenciosa ----------
 -- jobs.client_id estava como ON DELETE CASCADE: excluir UM cliente apagava,
 -- sem avisar, TODOS os jobs dele (e, em cascata, os itens de pacote e os
@@ -91,4 +98,6 @@ select
   (select count(*) from public.jobs where deleted_at is not null) as jobs_na_lixeira,
   (select confdeltype::text from pg_constraint where conname='jobs_client_id_fkey') as cascata_jobs_r_e_restrict,
   (select count(*) from information_schema.tables
-     where table_schema='public' and table_name='snapshots') as tabela_snapshots;
+     where table_schema='public' and table_name='snapshots') as tabela_snapshots,
+  (select count(*) from information_schema.columns
+     where table_schema='public' and table_name='invoices' and column_name='client_ids') as invoices_client_ids;
