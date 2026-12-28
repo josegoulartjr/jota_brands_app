@@ -1,0 +1,62 @@
+import { calculateJobValue } from '@/lib/utils'
+
+/**
+ * Regras do lançamento que um job gera no Financeiro.
+ *
+ * Mora aqui, fora das telas, para que a decisão sobre dinheiro seja testável
+ * sem subir banco nem navegador.
+ */
+
+export interface LancamentoDeJob {
+  description: string
+  type: 'entrada'
+  amount: number
+  category: 'Jobs'
+  date: string // YYYY-MM-DD
+  client_id?: string
+  job_id: string
+}
+
+export interface JobParaLancamento {
+  id: string
+  name: string
+  client_id?: string
+  type: string
+  hours?: number | null
+  hourly_rate: number
+  fixed_value?: number | null
+  pack_delivered?: number | null
+  pack_total?: number | null
+}
+
+const CATEGORIA_DE_JOBS = 'Jobs'
+
+function dataLocal(dia: Date): string {
+  const ano = dia.getFullYear()
+  const mes = String(dia.getMonth() + 1).padStart(2, '0')
+  const diaDoMes = String(dia.getDate()).padStart(2, '0')
+  return `${ano}-${mes}-${diaDoMes}`
+}
+
+/**
+ * Devolve o lançamento que o job deve gerar, ou `null` quando o job não tem
+ * valor a cobrar. Um job sem valor nunca vira lançamento de R$ 0,00: isso
+ * sujaria o Financeiro com entradas que não significam nada.
+ */
+export function montarLancamentoDoJob(
+  job: JobParaLancamento,
+  hoje: Date
+): LancamentoDeJob | null {
+  const valor = calculateJobValue(job)
+  if (!(valor > 0)) return null
+
+  return {
+    description: job.name,
+    type: 'entrada',
+    amount: valor,
+    category: CATEGORIA_DE_JOBS,
+    date: dataLocal(hoje),
+    client_id: job.client_id,
+    job_id: job.id,
+  }
+}
