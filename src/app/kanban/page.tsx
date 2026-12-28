@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd'
 import type { DropResult } from '@hello-pangea/dnd'
-import { RefreshCw, ExternalLink, Settings2, Clock, DollarSign, Check, X, Trash2, Link, Package, MessageSquare } from 'lucide-react'
+import { RefreshCw, ExternalLink, Settings2, Clock, DollarSign, Check, X, Trash2, Link, Package, MessageSquare, GitBranch } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, g
 import { descreverFalha } from '@/lib/erros'
 import { montarLancamentoDoJob, decidirSincronia, resumirLancamentos } from '@/lib/financeiro-jobs'
 import type { LancamentoDeJob } from '@/lib/financeiro-jobs'
+import { proximoNomeDeAlteracao } from '@/lib/alteracoes'
 import type { Job, Client, Settings, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -41,6 +42,7 @@ interface JobForm {
   type: 'hora' | 'fechado' | 'pacote'; hours: string; hourly_rate: string; fixed_value: string
   pack_total: string
   clickup_url: string; status: string; notes: string
+  parent_job_id: string
 }
 
 function emptyForm(status = 'concluido'): JobForm {
@@ -49,20 +51,25 @@ function emptyForm(status = 'concluido'): JobForm {
     type: 'fechado', hours: '', hourly_rate: '40', fixed_value: '',
     pack_total: '10',
     clickup_url: '', status, notes: '',
+    parent_job_id: '',
   }
 }
 
 // -------- Card --------
 function JobCard({
-  job, index, onEdit, onDelete, selected, onSelect,
+  job, index, onEdit, onDelete, selected, onSelect, original, alteracoes, onAlteracao,
 }: {
   job: JobWithClient; index: number
   onEdit: (j: JobWithClient) => void
   onDelete: (id: string) => void
   selected: boolean
   onSelect: (id: string, value: boolean) => void
+  original?: JobWithClient
+  alteracoes: JobWithClient[]
+  onAlteracao: (j: JobWithClient) => void
 }) {
   const value = calculateJobValue(job)
+  const valorDasAlteracoes = alteracoes.reduce((soma, a) => soma + calculateJobValue(a), 0)
   const sb = STATUS_BADGE[job.status]
   const commentCount = job.job_comments?.[0]?.count ?? 0
   return (
@@ -106,7 +113,27 @@ function JobCard({
             >
               {sb.label}
             </span>
+            {job.parent_job_id && (
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold"
+                style={{ backgroundColor: '#B7281826', color: '#E8897C' }}
+                title="Cobrança de alteração sobre um job já fechado"
+              >
+                ALT
+              </span>
+            )}
           </div>
+
+          {job.parent_job_id && original && (
+            <p className="text-xs pl-6 mb-2 truncate" style={{ color: '#777' }}>
+              alteração de {original.name}
+            </p>
+          )}
+          {alteracoes.length > 0 && (
+            <p className="text-xs pl-6 mb-2" style={{ color: '#059669' }}>
+              ↳ {alteracoes.length === 1 ? '1 alteração' : `${alteracoes.length} alterações`} · + {formatCurrency(valorDasAlteracoes)}
+            </p>
+          )}
 
           {/* Info row */}
           <div className="flex items-center justify-between pl-6">
@@ -147,6 +174,13 @@ function JobCard({
                     <ExternalLink size={12} />
                   </a>
                 )}
+                <button
+                  onClick={e => { e.stopPropagation(); onAlteracao(job) }}
+                  className="text-zinc-600 hover:text-amber-500 transition-colors p-0.5 rounded"
+                  title="Cobrar alteração deste job"
+                >
+                  <GitBranch size={12} />
+                </button>
                 <button
                   onClick={e => { e.stopPropagation(); onDelete(job.id) }}
                   className="text-zinc-600 hover:text-red-500 transition-colors p-0.5 rounded"
@@ -377,6 +411,29 @@ export default function KanbanPage() {
     await aplicarNoFinanceiro([{ job, statusAnterior }], newStatus, true)
   }
 
+  // Cobrar alteracao: abre o formulario de job novo ja preenchido como
+  // alteracao do original. O original nao e tocado. A arvore e sempre de um
+  // nivel: alteracao de alteracao fica pendurada no mesmo original.
+  function openAlteracao(original: JobWithClient) {
+    const raizId = original.parent_job_id || original.id
+    const raiz = jobs.find(j => j.id === raizId) ?? original
+    const existentes = jobs.filter(j => j.parent_job_id === raizId).length
+    setEditingJob(null)
+    setForm({
+      ...emptyForm('concluido'),
+      name: proximoNomeDeAlteracao(raiz.name, existentes),
+      client_id: raiz.client_id,
+      clickup_url: raiz.clickup_url || '',
+      hourly_rate: (settings?.hourly_rate ?? 40).toString(),
+      period_month: new Date().getMonth() + 1,
+      period_year: CURRENT_YEAR,
+      parent_job_id: raizId,
+    })
+    setComments([])
+    setPackItems([])
+    setEditModal(true)
+  }
+
   async function openEdit(job: JobWithClient) {
     setEditingJob(job)
     setForm({
@@ -386,6 +443,7 @@ export default function KanbanPage() {
       hourly_rate: job.hourly_rate.toString(), fixed_value: job.fixed_value?.toString() || '',
       pack_total: (job.pack_total ?? 10).toString(),
       clickup_url: job.clickup_url || '', status: job.status, notes: job.notes || '',
+      parent_job_id: job.parent_job_id || '',
     })
     setComments([])
     setPackItems([])
@@ -502,6 +560,7 @@ export default function KanbanPage() {
       completed_at: isPacote ? packPatch!.completed_at : null,
       clickup_url: form.clickup_url.trim() || null,
       status: form.status, notes: form.notes.trim() || null,
+      parent_job_id: form.parent_job_id || null,
     }
     const statusChanged = editingJob && editingJob.status !== payload.status
     const packJustCompleted = isPacote && !!packPatch!.completed_at && editingJob?.completed_at !== packPatch!.completed_at
@@ -719,6 +778,9 @@ export default function KanbanPage() {
                               onDelete={handleDelete}
                               selected={selectedIds.has(job.id)}
                               onSelect={toggleSelect}
+                              original={job.parent_job_id ? jobs.find(j => j.id === job.parent_job_id) : undefined}
+                              alteracoes={jobs.filter(j => j.parent_job_id === job.id)}
+                              onAlteracao={openAlteracao}
                             />
                           ))}
                           {provided.placeholder}
@@ -771,8 +833,13 @@ export default function KanbanPage() {
       )}
 
       {/* ---- Edit Modal ---- */}
-      <Modal open={editModal} onClose={() => setEditModal(false)} title={editingJob ? 'Editar Job' : 'Novo Job'} className="max-w-2xl">
+      <Modal open={editModal} onClose={() => setEditModal(false)} title={editingJob ? 'Editar Job' : form.parent_job_id ? 'Cobrar alteração' : 'Novo Job'} className="max-w-2xl">
         <div className="space-y-4">
+          {form.parent_job_id && (
+            <div className="rounded-lg px-3 py-2 text-xs" style={{ backgroundColor: '#B7281814', border: '1px solid #B7281840', color: '#E8897C' }}>
+              Cobrança de alteração sobre <strong>{jobs.find(j => j.id === form.parent_job_id)?.name ?? 'o job original'}</strong>. O job original não muda — esta é uma cobrança à parte, com valor próprio.
+            </div>
+          )}
           <div>
             <label className="text-xs text-zinc-400 mb-1 block">Nome do Job *</label>
             <Input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Nome do job" />
