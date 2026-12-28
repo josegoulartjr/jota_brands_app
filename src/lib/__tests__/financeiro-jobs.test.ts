@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { montarLancamentoDoJob } from '@/lib/financeiro-jobs'
+import { montarLancamentoDoJob, decidirSincronia } from '@/lib/financeiro-jobs'
 
 const base = { id: 'j1', name: 'Boleto Fevereiro', client_id: 'c1', type: 'hora', hours: 1, hourly_rate: 120 }
 const hoje = new Date('2026-12-28T10:00:00Z')
@@ -26,5 +26,23 @@ describe('montarLancamentoDoJob', () => {
   it('usa o valor fechado quando o job e do tipo fechado', () => {
     const l = montarLancamentoDoJob({ ...base, type: 'fechado', hours: null, fixed_value: 300 }, hoje)
     expect(l?.amount).toBe(300)
+  })
+})
+
+describe('decidirSincronia', () => {
+  it('cria quando entra em pago sem lancamento', () => {
+    expect(decidirSincronia('faturado', 'pago', false)).toBe('criar')
+  })
+  it('nao cria de novo quando ja existe lancamento', () => {
+    expect(decidirSincronia('faturado', 'pago', true)).toBe('nada')
+  })
+  it('remove quando sai de pago tendo lancamento', () => {
+    expect(decidirSincronia('pago', 'faturado', true)).toBe('remover')
+  })
+  it('nada a fazer ao sair de pago sem lancamento', () => {
+    expect(decidirSincronia('pago', 'faturado', false)).toBe('nada')
+  })
+  it('nada a fazer entre status que nao envolvem pago', () => {
+    expect(decidirSincronia('concluido', 'faturado', false)).toBe('nada')
   })
 })

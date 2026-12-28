@@ -60,3 +60,29 @@ export function montarLancamentoDoJob(
     job_id: job.id,
   }
 }
+
+export type Sincronia = 'criar' | 'remover' | 'nada'
+
+const STATUS_PAGO = 'pago'
+
+/**
+ * Decide o que fazer com o lançamento de um job quando o status muda.
+ *
+ * `jaTemLancamento` é o guarda de duplicata: enquanto existir lançamento para
+ * aquele job, entrar em Pagos de novo não cria um segundo. Entrar em Pagos sem
+ * lançamento sempre cria — assim, se a inserção falhou antes, mover o card
+ * conserta sozinho.
+ */
+export function decidirSincronia(
+  statusAnterior: string,
+  statusNovo: string,
+  jaTemLancamento: boolean
+): Sincronia {
+  if (statusNovo === STATUS_PAGO) {
+    return jaTemLancamento ? 'nada' : 'criar'
+  }
+  if (statusAnterior === STATUS_PAGO && jaTemLancamento) {
+    return 'remover'
+  }
+  return 'nada'
+}
