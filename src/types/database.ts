@@ -31,6 +31,8 @@ export interface Job {
   completed_at?: string | null
   /** Quando preenchido, este job é uma alteração cobrada sobre o job original. */
   parent_job_id?: string | null
+  /** Quando preenchido, o job está na lixeira: não aparece nas telas nem soma em nada. */
+  deleted_at?: string | null
 }
 
 export interface JobComment {
@@ -60,6 +62,8 @@ export interface Transaction {
   job_id?: string
   notes?: string
   created_at: string
+  /** Quando preenchido, o lançamento está na lixeira. */
+  deleted_at?: string | null
 }
 
 export interface Settings {
