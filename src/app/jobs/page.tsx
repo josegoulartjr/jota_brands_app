@@ -9,7 +9,8 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
 import { descreverFalha } from '@/lib/erros'
-import { aplicarNoFinanceiro, acertarValorNoFinanceiro, prepararExclusaoDeJob, apagarLancamentos } from '@/lib/financeiro-jobs-sync'
+import { enviarJobParaLixeira, textoDaExclusaoDeJob } from '@/lib/lixeira'
+import { aplicarNoFinanceiro, acertarValorNoFinanceiro } from '@/lib/financeiro-jobs-sync'
 import type { Job, Client, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -83,7 +84,7 @@ export default function JobsPage() {
   const loadData = useCallback(async () => {
     setLoading(true)
     const [jobsRes, clientsRes] = await Promise.all([
-      supabase.from('jobs').select('*, client:clients(*)').order('created_at', { ascending: false }),
+      supabase.from('jobs').select('*, client:clients(*)').is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('clients').select('*').order('name'),
     ])
     if (jobsRes.data) setJobs(jobsRes.data as JobWithClient[])
@@ -272,12 +273,10 @@ export default function JobsPage() {
   }
 
   async function handleDelete(id: string) {
-    const { seguir, idsDeLancamentos } = await prepararExclusaoDeJob(id)
-    if (!seguir) return
-    const { error } = await supabase.from('jobs').delete().eq('id', id)
-    if (error) return toast.error(descreverFalha('Não foi possível excluir o job', error))
-    await apagarLancamentos(idsDeLancamentos)
-    toast.success('Job excluído')
+    const job = jobs.find(j => j.id === id)
+    if (!confirm(textoDaExclusaoDeJob(job?.name || 'este job'))) return
+    if (!(await enviarJobParaLixeira(id))) return
+    toast.success('Job na lixeira. Dá para restaurar.')
     loadData()
   }
 

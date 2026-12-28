@@ -32,7 +32,7 @@ import type {
 const CAMPOS = 'id, job_id, amount, date'
 
 async function buscarLancamentos(jobIds: string[]) {
-  const { data, error } = await supabase.from('transactions').select(CAMPOS).in('job_id', jobIds)
+  const { data, error } = await supabase.from('transactions').select(CAMPOS).in('job_id', jobIds).is('deleted_at', null)
   return { lancamentos: (data ?? []) as LancamentoGravado[], error }
 }
 
@@ -156,41 +156,4 @@ export async function acertarValorNoFinanceiro(
     return
   }
   toast.success(`Lançamento no Financeiro atualizado para ${formatCurrency(atualizacao.amount)}`)
-}
-
-/**
- * Antes de excluir um job: se ele tem lançamento, pergunta e devolve os ids
- * para apagar depois. `transactions.job_id` é ON DELETE SET NULL, então sem
- * isso a entrada ficaria órfã no Financeiro, somando dinheiro sem origem.
- */
-export async function prepararExclusaoDeJob(
-  jobId: string
-): Promise<{ seguir: boolean; idsDeLancamentos: string[] }> {
-  const { lancamentos, error } = await buscarLancamentos([jobId])
-  if (error) {
-    const seguir = confirm(
-      descreverFalha('Não deu para conferir se este job tem lançamento no Financeiro', error) +
-      '\n\nExcluir o job mesmo assim?'
-    )
-    return { seguir, idsDeLancamentos: [] }
-  }
-  if (!lancamentos.length) {
-    return { seguir: confirm('Excluir este job?'), idsDeLancamentos: [] }
-  }
-  const total = lancamentos.reduce((soma, l) => soma + l.amount, 0)
-  const seguir = confirm(
-    `Este job tem ${lancamentos.length === 1 ? 'um lançamento' : `${lancamentos.length} lançamentos`} ` +
-    `no Financeiro, somando ${formatCurrency(total)}.\n\n` +
-    'Excluir o job apaga esse lançamento também. Continuar?'
-  )
-  return { seguir, idsDeLancamentos: lancamentos.map(l => l.id) }
-}
-
-/** Apaga os lançamentos de um job já excluído. Avisa, mas não trava a tela. */
-export async function apagarLancamentos(ids: string[]): Promise<void> {
-  if (!ids.length) return
-  const { error } = await supabase.from('transactions').delete().in('id', ids)
-  if (error) {
-    toast.error(descreverFalha('O job foi excluído, mas o lançamento continua no Financeiro', error))
-  }
 }

@@ -56,7 +56,7 @@ export default function FaturaPage({ params }: { params: Promise<{ token: string
       setInvoice(inv)
 
       const jobQuery = supabase
-        .from('jobs').select('*, client:clients(*), pack_items(*)')
+        .from('jobs').select('*, client:clients(*), pack_items(*)').is('deleted_at', null)
         .eq('period_month', inv.month).eq('period_year', inv.year).order('created_at')
 
       // Esta página é pública: ela busca apenas o que de fato exibe.

@@ -85,7 +85,7 @@ export default function FinanceiroPage() {
   const load = useCallback(async () => {
     setLoading(true)
     const [txRes, clientsRes] = await Promise.all([
-      supabase.from('transactions').select('*, client:clients(*)').order('date', { ascending: false }),
+      supabase.from('transactions').select('*, client:clients(*)').is('deleted_at', null).order('date', { ascending: false }),
       supabase.from('clients').select('*').order('name'),
     ])
     if (txRes.data) setTransactions(txRes.data as TxWithClient[])
@@ -180,9 +180,12 @@ export default function FinanceiroPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Excluir este lançamento?')) return
-    await supabase.from('transactions').delete().eq('id', id)
-    toast.success('Excluído'); load()
+    if (!confirm('Excluir este lançamento? Ele vai para a lixeira e dá para restaurar depois.')) return
+    const { error } = await supabase
+      .from('transactions').update({ deleted_at: new Date().toISOString() }).eq('id', id)
+    if (error) return toast.error(descreverFalha('Não foi possível excluir o lançamento', error))
+    toast.success('Lançamento na lixeira. Dá para restaurar.')
+    load()
   }
 
   const categories = form.type === 'entrada' ? CATEGORIES_ENTRADA : CATEGORIES_SAIDA

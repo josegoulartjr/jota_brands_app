@@ -41,7 +41,7 @@ export default function RelatorioPage() {
   const load = useCallback(async () => {
     setLoading(true)
     const [jobsRes, clientsRes, settingsRes] = await Promise.all([
-      supabase.from('jobs').select('*, client:clients(*)').order('created_at'),
+      supabase.from('jobs').select('*, client:clients(*)').is('deleted_at', null).order('created_at'),
       supabase.from('clients').select('*').order('name'),
       supabase.from('settings').select('*').limit(1).single(),
     ])

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { CLIENT_COLORS } from '@/lib/utils'
 import { descreverFalha } from '@/lib/erros'
+import { enviarClienteParaLixeira, textoDaExclusaoDeCliente } from '@/lib/lixeira'
 import type { Client } from '@/types/database'
 import toast from 'react-hot-toast'
 
@@ -61,10 +62,15 @@ export default function ClientesPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Excluir este cliente? Os jobs vinculados também serão excluídos.')) return
-    const { error } = await supabase.from('clients').delete().eq('id', id)
-    if (error) toast.error(descreverFalha('Não foi possível excluir o cliente', error))
-    else { toast.success('Cliente excluído'); load() }
+    const cliente = clients.find(c => c.id === id)
+    const { count, error: erroConta } = await supabase
+      .from('jobs').select('id', { count: 'exact', head: true })
+      .eq('client_id', id).is('deleted_at', null)
+    if (erroConta) return toast.error(descreverFalha('Não foi possível ver os jobs deste cliente', erroConta))
+    if (!confirm(textoDaExclusaoDeCliente(cliente?.name || 'este cliente', count || 0))) return
+    if (!(await enviarClienteParaLixeira(id))) return
+    toast.success(count ? `Cliente excluído. ${count} job(s) na lixeira.` : 'Cliente excluído')
+    load()
   }
 
   return (

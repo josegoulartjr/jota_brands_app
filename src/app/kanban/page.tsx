@@ -11,8 +11,9 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { formatCurrency, getMonthName, calculateJobValue, computePackProgress, getPackTag, MONTHS } from '@/lib/utils'
 import { descreverFalha } from '@/lib/erros'
-import { aplicarNoFinanceiro, acertarValorNoFinanceiro, prepararExclusaoDeJob, apagarLancamentos } from '@/lib/financeiro-jobs-sync'
+import { aplicarNoFinanceiro, acertarValorNoFinanceiro } from '@/lib/financeiro-jobs-sync'
 import { proximoNomeDeAlteracao } from '@/lib/alteracoes'
+import { enviarJobParaLixeira, textoDaExclusaoDeJob } from '@/lib/lixeira'
 import type { Job, Client, Settings, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
 import { notifyPush } from '@/lib/push'
@@ -238,7 +239,7 @@ export default function KanbanPage() {
   const loadData = useCallback(async () => {
     setLoading(true)
     const [jobsRes, clientsRes, settingsRes] = await Promise.all([
-      supabase.from('jobs').select('*, client:clients(*), job_comments(count)').order('created_at', { ascending: false }),
+      supabase.from('jobs').select('*, client:clients(*), job_comments(count)').is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('clients').select('*').order('name'),
       supabase.from('settings').select('*').limit(1).single(),
     ])
@@ -436,12 +437,10 @@ export default function KanbanPage() {
   }
 
   async function handleDelete(id: string) {
-    const { seguir, idsDeLancamentos } = await prepararExclusaoDeJob(id)
-    if (!seguir) return
-    const { error } = await supabase.from('jobs').delete().eq('id', id)
-    if (error) return toast.error(descreverFalha('Não foi possível excluir o job', error))
-    await apagarLancamentos(idsDeLancamentos)
-    toast.success('Job excluído')
+    const job = jobs.find(j => j.id === id)
+    if (!confirm(textoDaExclusaoDeJob(job?.name || 'este job'))) return
+    if (!(await enviarJobParaLixeira(id))) return
+    toast.success('Job na lixeira. Dá para restaurar.')
     loadData()
   }
 
