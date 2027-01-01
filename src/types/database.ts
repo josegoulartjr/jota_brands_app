@@ -33,6 +33,8 @@ export interface Job {
   parent_job_id?: string | null
   /** Quando preenchido, o job está na lixeira: não aparece nas telas nem soma em nada. */
   deleted_at?: string | null
+  /** Posição na coluna do Kanban. Vazio = recém-chegado, aparece no topo. */
+  kanban_position?: number | null
 }
 
 export interface JobComment {

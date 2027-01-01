@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Plus, ExternalLink, Pencil, Trash2, Check, X, Clock, DollarSign, Package, MessageSquare, Link as LinkIcon } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
+import { chegadaNaColuna } from '@/lib/kanban-ordem'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -245,8 +246,9 @@ export default function JobsPage() {
     const statusAnterior = editingJob?.status ?? 'concluido'
     const valorAntigo = editingJob ? calculateJobValue(editingJob) : 0
     const packJustCompleted = isPacote && !!packPatch!.completed_at && editingJob?.completed_at !== packPatch!.completed_at
+    const chegada = statusChanged ? chegadaNaColuna(editingJob) : {}
     const { data: salvo, error } = editingJob
-      ? await supabase.from('jobs').update(payload).eq('id', editingJob.id).select().single()
+      ? await supabase.from('jobs').update({ ...payload, ...chegada }).eq('id', editingJob.id).select().single()
       : await supabase.from('jobs').insert(payload).select().single()
 
     if (error) {
@@ -283,7 +285,8 @@ export default function JobsPage() {
 
   async function quickStatus(job: JobWithClient, status: string) {
     const statusAnterior = job.status
-    const { error } = await supabase.from('jobs').update({ status }).eq('id', job.id)
+    const chegada = status !== statusAnterior ? chegadaNaColuna(job) : {}
+    const { error } = await supabase.from('jobs').update({ status, ...chegada }).eq('id', job.id)
     if (error) return toast.error(descreverFalha('Não foi possível mudar o status do job', error))
     loadData()
     notifyPush('Job atualizado', `"${job.name}" mudou para ${STATUS_LABELS[status]?.label || status}`)

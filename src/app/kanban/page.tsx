@@ -14,6 +14,11 @@ import { descreverFalha } from '@/lib/erros'
 import { aplicarNoFinanceiro, acertarValorNoFinanceiro } from '@/lib/financeiro-jobs-sync'
 import { proximoNomeDeAlteracao } from '@/lib/alteracoes'
 import { interpretarHoras, formatarHoras } from '@/lib/horas'
+import {
+  MODOS_DE_ORDEM, ordenarColuna, moverNaLista, posicoesAlteradas, lerModos,
+  temPosicao, chegadaNaColuna,
+  type ModoDeOrdem, type ModosPorColuna,
+} from '@/lib/kanban-ordem'
 import { enviarJobParaLixeira, textoDaExclusaoDeJob } from '@/lib/lixeira'
 import type { Job, Client, Settings, JobComment, PackItem } from '@/types/database'
 import toast from 'react-hot-toast'
@@ -31,6 +36,8 @@ const COLUMNS = {
   pagos:     { label: 'Pagos',     statuses: ['pago'],      targetStatus: 'pago',      accent: '#059669' },
 } as const
 type ColKey = keyof typeof COLUMNS
+
+const CHAVE_DOS_MODOS = 'kanban-ordem-das-colunas'
 
 const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   concluido: { label: 'Backlog',   color: '#888888' },
@@ -206,6 +213,8 @@ export default function KanbanPage() {
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
 
+  const [modos, setModos] = useState<ModosPorColuna>(() => lerModos(null))
+
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
@@ -239,6 +248,7 @@ export default function KanbanPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true)
+    setModos(lerModos(window.localStorage.getItem(CHAVE_DOS_MODOS)))
     const [jobsRes, clientsRes, settingsRes] = await Promise.all([
       supabase.from('jobs').select('*, client:clients(*), job_comments(count)').is('deleted_at', null).order('created_at', { ascending: false }),
       supabase.from('clients').select('*').order('name'),
@@ -259,7 +269,32 @@ export default function KanbanPage() {
 
   function colJobs(col: ColKey) {
     const ss = COLUMNS[col].statuses as readonly string[]
-    return jobs.filter(j => ss.includes(j.status))
+    return ordenarColuna(jobs.filter(j => ss.includes(j.status)), modos[col])
+  }
+
+  function mudarModo(col: ColKey, modo: ModoDeOrdem) {
+    const proximos = { ...modos, [col]: modo }
+    setModos(proximos)
+    window.localStorage.setItem(CHAVE_DOS_MODOS, JSON.stringify(proximos))
+  }
+
+  // Grava a ordem que ficou na tela depois de um arrasto.
+  async function salvarOrdem(coluna: JobWithClient[]) {
+    if (!coluna.every(temPosicao)) {
+      toast.error('Para salvar a ordem, rode o arquivo supabase-kanban-ordem.sql no Supabase.')
+      return
+    }
+    const mudancas = posicoesAlteradas(coluna)
+    const novas = new Map(mudancas.map(m => [m.id, m.kanban_position]))
+    setJobs(prev => prev.map(j => novas.has(j.id) ? { ...j, kanban_position: novas.get(j.id) } : j))
+    const respostas = await Promise.all(
+      mudancas.map(m => supabase.from('jobs').update({ kanban_position: m.kanban_position }).eq('id', m.id))
+    )
+    const falha = respostas.find(r => r.error)?.error
+    if (falha) {
+      toast.error(descreverFalha('Não foi possível salvar a ordem', falha))
+      loadData()
+    }
   }
 
   function jobCol(job: JobWithClient): ColKey {
@@ -296,9 +331,12 @@ export default function KanbanPage() {
       .map(j => ({ job: j, statusAnterior: j.status }))
     const ids = movidos.map(m => m.job.id)
     if (!ids.length) return
-    setJobs(prev => prev.map(j => selectedIds.has(j.id) ? { ...j, status: newStatus } : j))
+    // Quem já estava na coluna de destino não perde o lugar.
+    const idsQueMudam = movidos.filter(m => m.statusAnterior !== newStatus).map(m => m.job.id)
+    const chegada = chegadaNaColuna(movidos[0].job)
+    setJobs(prev => prev.map(j => idsQueMudam.includes(j.id) ? { ...j, ...chegada, status: newStatus } : j))
     setSelectedIds(new Set())
-    const { error } = await supabase.from('jobs').update({ status: newStatus }).in('id', ids)
+    const { error } = await supabase.from('jobs').update({ status: newStatus, ...chegada }).in('id', idsQueMudam)
     if (error) {
       toast.error(descreverFalha('Não foi possível mover os jobs', error))
       loadData()
@@ -310,15 +348,28 @@ export default function KanbanPage() {
   }
 
   async function onDragEnd(result: DropResult) {
-    const { destination, draggableId } = result
+    const { source, destination, draggableId } = result
     if (!destination) return
     const dest = destination.droppableId as ColKey
     const job = jobs.find(j => j.id === draggableId)
-    if (!job || jobCol(job) === dest) return
+    if (!job) return
+
+    if (jobCol(job) === dest) {
+      if (source.index === destination.index) return
+      const coluna = moverNaLista(colJobs(dest), job, destination.index)
+      // Arrastar numa coluna ordenada parte do que está na tela e volta ao modo livre.
+      if (modos[dest] !== 'manual') mudarModo(dest, 'manual')
+      await salvarOrdem(coluna)
+      return
+    }
+
     const newStatus = COLUMNS[dest].targetStatus
     const statusAnterior = job.status
-    setJobs(prev => prev.map(j => j.id === draggableId ? { ...j, status: newStatus } : j))
-    const { error } = await supabase.from('jobs').update({ status: newStatus }).eq('id', draggableId)
+    const chegada = chegadaNaColuna(job)
+    const movido = { ...job, ...chegada, status: newStatus }
+    const coluna = moverNaLista(colJobs(dest), movido, destination.index)
+    setJobs(prev => prev.map(j => j.id === draggableId ? movido : j))
+    const { error } = await supabase.from('jobs').update({ status: newStatus, ...chegada }).eq('id', draggableId)
     if (error) {
       toast.error(descreverFalha('Não foi possível mover o job', error))
       loadData()
@@ -326,7 +377,12 @@ export default function KanbanPage() {
     }
     toast.success(`Movido para ${COLUMNS[dest].label}`)
     notifyPush('Job atualizado', `"${job.name}" movido para ${COLUMNS[dest].label}`)
-    await aplicarNoFinanceiro([{ job, statusAnterior }], newStatus, true)
+    // No modo livre o card fica onde foi solto; nos outros, a ordenação decide.
+    // A ordem vai junto com o Financeiro, que não pode esperar por ela.
+    await Promise.all([
+      aplicarNoFinanceiro([{ job, statusAnterior }], newStatus, true),
+      temPosicao(job) && modos[dest] === 'manual' ? salvarOrdem(coluna) : null,
+    ])
   }
 
   // Cobrar alteracao: abre o formulario de job novo ja preenchido como
@@ -485,8 +541,9 @@ export default function KanbanPage() {
     const statusAnterior = editingJob?.status ?? 'concluido'
     const valorAntigo = editingJob ? calculateJobValue(editingJob) : 0
     const packJustCompleted = isPacote && !!packPatch!.completed_at && editingJob?.completed_at !== packPatch!.completed_at
+    const chegada = statusChanged ? chegadaNaColuna(editingJob) : {}
     const { data: salvo, error } = editingJob
-      ? await supabase.from('jobs').update(payload).eq('id', editingJob.id).select().single()
+      ? await supabase.from('jobs').update({ ...payload, ...chegada }).eq('id', editingJob.id).select().single()
       : await supabase.from('jobs').insert(payload).select().single()
     if (error) toast.error(descreverFalha('Não foi possível salvar o job', error))
     else {
@@ -696,6 +753,21 @@ export default function KanbanPage() {
                       )}
                     </div>
 
+                    <label
+                      className="flex items-center gap-2 px-3 py-1.5 text-xs"
+                      style={{ backgroundColor: '#161616', border: '1px solid #222', borderTop: 'none', color: '#888' }}
+                    >
+                      Organizar
+                      <select
+                        value={modos[key]}
+                        onChange={e => mudarModo(key, e.target.value as ModoDeOrdem)}
+                        className="flex-1 rounded-md px-2 py-1 text-xs text-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-red-700"
+                        style={{ backgroundColor: '#1E1E1E', border: '1px solid #2E2E2E' }}
+                      >
+                        {MODOS_DE_ORDEM.map(m => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
+                      </select>
+                    </label>
+
                     {/* Droppable */}
                     <Droppable droppableId={key}>
                       {(provided, snapshot) => (
@@ -708,7 +780,7 @@ export default function KanbanPage() {
                             border: `1px solid ${snapshot.isDraggingOver ? col.accent : '#222'}`,
                             borderTop: 'none',
                             transition: 'background-color 0.15s',
-                            maxHeight: 'calc(100vh - 260px)',
+                            maxHeight: 'calc(100vh - 300px)',
                           }}
                         >
                           {colItems.length === 0 && !snapshot.isDraggingOver && (
